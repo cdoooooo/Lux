@@ -24,7 +24,10 @@ use crate::engine::{ManualReorganizeRequest, ReorganizeResult};
 use crate::episode_plan::{mark_episode_plan_status, EpisodePlanIndex};
 use crate::media_context::{MediaHint, MEDIA_ERROR_IDENTITY, MEDIA_ERROR_SNAPSHOT_MISSING};
 use crate::metadata::MetadataScraper;
-use crate::naming::resolve_task_target_parts;
+use crate::naming::{
+    category_dest_path, format_episode_filename_with_fields, format_extra_filename_with_fields,
+    format_movie_filename_with_fields, movie_base_name, resolve_task_target_parts, season_dir_name,
+};
 use crate::parser::{
     contains_cjk, has_explicit_season_marker, is_episode_name, is_extra_or_sample_video,
     is_generic_container_dir, is_hard_sample_or_trailer, is_parsed_episode,
@@ -771,21 +774,48 @@ impl LocalOrganizer {
                 continue;
             }
 
-            let parts = resolve_task_target_parts(
-                task,
-                movie_policy,
-                tv_policy,
-                "movie",
-                &parsed,
-                tmdb_match.as_ref(),
-                &file_name,
-                false,
-            )?;
-            let new_name = parts.target_name;
-            let mut dest_dir = PathBuf::from(&parts.category_root);
-            for seg in parts.sub_dir.split('/').filter(|s| !s.is_empty()) {
-                dest_dir.push(seg);
-            }
+            let (dest_dir, new_name) = if task.uses_template_naming() {
+                let parts = resolve_task_target_parts(
+                    task,
+                    movie_policy,
+                    tv_policy,
+                    "movie",
+                    &parsed,
+                    tmdb_match.as_ref(),
+                    &file_name,
+                    false,
+                )?;
+                let mut dir = PathBuf::from(&parts.category_root);
+                for seg in parts.sub_dir.split('/').filter(|s| !s.is_empty()) {
+                    dir.push(seg);
+                }
+                (dir, parts.target_name)
+            } else {
+                let title = tmdb_match
+                    .as_ref()
+                    .map(|m| m.title.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&parsed.title);
+                let year = tmdb_match.as_ref().and_then(|m| m.year).or(parsed.year);
+                let ext = video_path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| format!(".{s}"))
+                    .unwrap_or_else(|| parsed.ext.clone());
+                let name = format_movie_filename_with_fields(
+                    title,
+                    year,
+                    &parsed,
+                    &ext,
+                    &task.movie_naming_fields,
+                );
+                let cat_dir =
+                    category_dest_path(&task.movie_dest_path, tmdb_match.as_ref(), movie_policy);
+                (
+                    PathBuf::from(cat_dir).join(movie_base_name(title, year)),
+                    name,
+                )
+            };
             let dest_path = dest_dir.join(&new_name);
             let dest_claim_key = normalize_local_target_claim_key(&dest_path);
 
@@ -1198,21 +1228,59 @@ impl LocalOrganizer {
                     continue;
                 }
 
-                let parts = resolve_task_target_parts(
-                    task,
-                    movie_policy,
-                    tv_policy,
-                    "tv",
-                    &ep,
-                    tmdb_match.as_ref(),
-                    &file_name,
-                    archive_extra,
-                )?;
-                let new_name = parts.target_name;
-                let mut dest_dir = PathBuf::from(&parts.category_root);
-                for seg in parts.sub_dir.split('/').filter(|s| !s.is_empty()) {
-                    dest_dir.push(seg);
-                }
+                let (dest_dir, new_name) = if task.uses_template_naming() {
+                    let parts = resolve_task_target_parts(
+                        task,
+                        movie_policy,
+                        tv_policy,
+                        "tv",
+                        &ep,
+                        tmdb_match.as_ref(),
+                        &file_name,
+                        archive_extra,
+                    )?;
+                    let mut dir = PathBuf::from(&parts.category_root);
+                    for seg in parts.sub_dir.split('/').filter(|s| !s.is_empty()) {
+                        dir.push(seg);
+                    }
+                    (dir, parts.target_name)
+                } else {
+                    let title = tmdb_match
+                        .as_ref()
+                        .map(|m| m.title.as_str())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&ep.title);
+                    let year = tmdb_match.as_ref().and_then(|m| m.year).or(ep.year);
+                    let ext = video_path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .map(|s| format!(".{s}"))
+                        .unwrap_or_else(|| ep.ext.clone());
+                    let cat_dir =
+                        category_dest_path(&task.tv_dest_path, tmdb_match.as_ref(), tv_policy);
+                    let show_dir = PathBuf::from(cat_dir).join(movie_base_name(title, year));
+                    if archive_extra {
+                        (
+                            show_dir.join("extras"),
+                            format_extra_filename_with_fields(
+                                title,
+                                &ep,
+                                &ext,
+                                &task.tv_naming_fields,
+                            ),
+                        )
+                    } else {
+                        (
+                            show_dir.join(season_dir_name(ep.season.unwrap_or(1))),
+                            format_episode_filename_with_fields(
+                                title,
+                                &ep,
+                                &ext,
+                                &task.tv_naming_fields,
+                            ),
+                        )
+                    }
+                };
                 let dest_path = dest_dir.join(&new_name);
                 let dest_claim_key = normalize_local_target_claim_key(&dest_path);
 
@@ -1628,28 +1696,73 @@ impl LocalOrganizer {
             parsed.title.as_str()
         };
         let year = tmdb_match.year.or(parsed.year);
-        if media_type == "movie" && task.movie_dest_path.trim().is_empty() {
-            return Err(HexError::Config("整理任务未配置电影目标目录".into()));
-        }
-        if media_type != "movie" && task.tv_dest_path.trim().is_empty() {
-            return Err(HexError::Config("整理任务未配置剧集目标目录".into()));
-        }
-        let parts = resolve_task_target_parts(
-            task,
-            movie_policy,
-            tv_policy,
-            if media_type == "movie" { "movie" } else { "tv" },
-            &parsed,
-            Some(&tmdb_match),
-            &old_name,
-            false,
-        )?;
-        let mut dest_dir = PathBuf::from(&parts.category_root);
-        for seg in parts.sub_dir.split('/').filter(|s| !s.is_empty()) {
-            dest_dir.push(seg);
-        }
-        let new_name = parts.target_name;
-        let dest_path = dest_dir.join(&new_name);
+        let ext = src_path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| format!(".{s}"))
+            .unwrap_or_else(|| parsed.ext.clone());
+
+        let (dest_path, new_name) = if task.uses_template_naming() {
+            if media_type == "movie" && task.movie_dest_path.trim().is_empty() {
+                return Err(HexError::Config("整理任务未配置电影目标目录".into()));
+            }
+            if media_type != "movie" && task.tv_dest_path.trim().is_empty() {
+                return Err(HexError::Config("整理任务未配置剧集目标目录".into()));
+            }
+            let parts = resolve_task_target_parts(
+                task,
+                movie_policy,
+                tv_policy,
+                if media_type == "movie" { "movie" } else { "tv" },
+                &parsed,
+                Some(&tmdb_match),
+                &old_name,
+                false,
+            )?;
+            let mut dir = PathBuf::from(&parts.category_root);
+            for seg in parts.sub_dir.split('/').filter(|s| !s.is_empty()) {
+                dir.push(seg);
+            }
+            let name = parts.target_name;
+            (dir.join(&name), name)
+        } else if media_type == "movie" {
+            if task.movie_dest_path.trim().is_empty() {
+                return Err(HexError::Config("整理任务未配置电影目标目录".into()));
+            }
+            let name = format_movie_filename_with_fields(
+                title,
+                year,
+                &parsed,
+                &ext,
+                &task.movie_naming_fields,
+            );
+            let cat_dir =
+                category_dest_path(&task.movie_dest_path, Some(&tmdb_match), movie_policy);
+            (
+                PathBuf::from(cat_dir)
+                    .join(movie_base_name(title, year))
+                    .join(&name),
+                name,
+            )
+        } else {
+            if task.tv_dest_path.trim().is_empty() {
+                return Err(HexError::Config("整理任务未配置剧集目标目录".into()));
+            }
+            let name = format_episode_filename_with_fields(
+                title,
+                &parsed,
+                &ext,
+                &task.tv_naming_fields,
+            );
+            let cat_dir = category_dest_path(&task.tv_dest_path, Some(&tmdb_match), tv_policy);
+            (
+                PathBuf::from(cat_dir)
+                    .join(movie_base_name(title, year))
+                    .join(season_dir_name(parsed.season.unwrap_or(1)))
+                    .join(&name),
+                name,
+            )
+        };
 
         // Already-organized files in the library are moved (with EXDEV copy+remove fallback) so
         // the old wrongly-named file isn't left behind; untouched original inbox files honor `local_mode`.

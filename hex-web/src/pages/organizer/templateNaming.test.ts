@@ -5,19 +5,18 @@ import {
   CHAR_LIBRARY,
   DEFAULT_TASK_TEMPLATE_BY_FIELD,
   DEFAULT_TASK_TEMPLATES,
+  charChipLabel,
   cleanupTemplateSegment,
   editableTemplateSegments,
+  insertCharAt,
   insertTagAt,
-  insertTextAt,
   isFilenameTemplateField,
-  moveTemplateSegmentAt,
-  normalizeTemplateSegments,
   removeTemplateSegmentAt,
   renderTemplatePreviewSegment,
   serializeTemplateSegments,
   templateTagGroups,
+  templateTagLabel,
   tokenizeTemplate,
-  updateTextSegmentAt,
 } from "./templateNaming.ts"
 import type { TemplateFieldKey } from "./templateNaming.ts"
 
@@ -60,28 +59,52 @@ test("nested tmdb tag stays one chip and filename ext is fixed at end", () => {
   assert.ok(!isFilenameTemplateField("movie_folder_template"))
 })
 
-test("insert, update, remove, and reorder segments preserve literal text and merge neighbors", () => {
+test("insert and remove segments are click-only chips that never merge or accept free text", () => {
   const base = editableTemplateSegments("{title}.{year}", false)
-  // Insert after title chip (cursor = 2: after tag + trailing text segment? positions: 0 tag title, 1 text ".", 2 tag year)
+  assert.deepEqual(base, [
+    { kind: "tag", tag: "title" },
+    { kind: "text", text: "." },
+    { kind: "tag", tag: "year" },
+  ])
+
   const r1 = insertTagAt(base, "resolution", 1)
   assert.equal(serializeTemplateSegments(r1.segments, false), "{title}{resolution}.{year}")
 
-  // Insert dot text between two tags merges into surrounding text boundary.
+  // Each character-library click creates one independent char chip.
   const twoTags = editableTemplateSegments("{title}{year}", false)
-  const r2 = insertTextAt(twoTags, ".", 1)
+  const r2 = insertCharAt(twoTags, ".", 1)
   assert.equal(serializeTemplateSegments(r2.segments, false), "{title}.{year}")
   assert.equal(r2.cursor, 2)
+  const r3 = insertCharAt(r2.segments, ".", 2)
+  assert.deepEqual(r3.segments, [
+    { kind: "tag", tag: "title" },
+    { kind: "text", text: "." },
+    { kind: "text", text: "." },
+    { kind: "tag", tag: "year" },
+  ])
 
-  // Remove middle tag then adjacent text segments merge into one text segment.
+  // Characters outside CHAR_LIBRARY (including Chinese) cannot be inserted.
+  const rejected = insertCharAt(twoTags, "中", 1)
+  assert.deepEqual(rejected, { segments: twoTags, cursor: 1 })
+
+  // Removing one segment never merges neighbors into a multi-char text block.
   const removed = removeTemplateSegmentAt(editableTemplateSegments("{a}-{b}-{c}", false), 2)
+  assert.deepEqual(removed, [
+    { kind: "tag", tag: "a" },
+    { kind: "text", text: "-" },
+    { kind: "text", text: "-" },
+    { kind: "tag", tag: "c" },
+  ])
   assert.equal(serializeTemplateSegments(removed, false), "{a}--{c}")
-  assert.deepEqual(removed, [{ kind: "tag", tag: "a" }, { kind: "text", text: "--" }, { kind: "tag", tag: "c" }])
-  const edited = updateTextSegmentAt(removed, 1, "")
-  assert.equal(serializeTemplateSegments(edited, false), "{a}{c}")
-  assert.deepEqual(normalizeTemplateSegments(edited, true), [{ kind: "tag", tag: "a" }, { kind: "tag", tag: "c" }])
 
-  const moved = moveTemplateSegmentAt(editableTemplateSegments("{a}.{b}", false), 2, 0)
-  assert.equal(serializeTemplateSegments(moved, false), "{b}.{a}")
+  // Legacy non-library characters are stripped when loading, never editable.
+  assert.equal(
+    serializeTemplateSegments(editableTemplateSegments("{title}.中文{year}", false), false),
+    "{title}.{year}",
+  )
+
+  assert.equal(charChipLabel(" "), "空格")
+  assert.equal(charChipLabel("."), ".")
 
   // Unbalanced literal brace from character library stays literal text.
   const braceSegs = tokenizeTemplate("({title})")
@@ -101,6 +124,20 @@ test("default templates preview in expected CC-style layout and keep title space
 
   const tvSeason = renderTemplatePreviewSegment(DEFAULT_TASK_TEMPLATES.tv_season_folder_template, "tv")
   assert.equal(tvSeason, "Season 01")
+  assert.equal(
+    templateTagLabel("season_word"),
+    "Season",
+  )
+  assert.deepEqual(
+    editableTemplateSegments(DEFAULT_TASK_TEMPLATES.tv_season_folder_template, false),
+    [
+      { kind: "tag", tag: "season_word" },
+      { kind: "text", text: " " },
+      { kind: "tag", tag: "season_num" },
+    ],
+  )
+  // Season tag value itself never carries a trailing space.
+  assert.equal(renderTemplatePreviewSegment("{season_word}X", "tv"), "SeasonX")
 
   const tvFile = renderTemplatePreviewSegment(DEFAULT_TASK_TEMPLATES.tv_template, "tv", { filename: true })
   assert.equal(
@@ -109,7 +146,7 @@ test("default templates preview in expected CC-style layout and keep title space
   )
 })
 
-test("simulate missing preview never emits double dots or dangling hyphens", () => {
+test("preview silently cleans missing fields without any toggle", () => {
   const fields: TemplateFieldKey[] = [
     "movie_folder_template",
     "movie_template",
@@ -121,7 +158,7 @@ test("simulate missing preview never emits double dots or dangling hyphens", () 
     const tpl = DEFAULT_TASK_TEMPLATE_BY_FIELD[field]
     const isFile = isFilenameTemplateField(field)
     const kind = field.startsWith("tv") ? "tv" : "movie"
-    const preview = renderTemplatePreviewSegment(tpl, kind, { filename: isFile, simulateMissing: true })
+    const preview = renderTemplatePreviewSegment(tpl, kind, { filename: isFile })
     assert.ok(!preview.includes(".."), `${field}: ${preview}`)
     assert.ok(!preview.includes("()") && !preview.includes("{}"), `${field}: ${preview}`)
     if (isFile) {
@@ -130,6 +167,8 @@ test("simulate missing preview never emits double dots or dangling hyphens", () 
       assert.ok(!stem.endsWith("-") && !stem.endsWith(".") && !stem.startsWith("."), preview)
     }
   }
+  // {episode_end} sample is empty: its adjacent dot is elided automatically.
+  assert.equal(renderTemplatePreviewSegment("{title}.{episode_end}.{year}", "movie"), "流浪地球.2019")
   assert.equal(cleanupTemplateSegment("Title.1996..BluRay"), "Title.1996.BluRay")
   assert.equal(cleanupTemplateSegment("Title.1996.-CHD"), "Title.1996.CHD")
 })

@@ -215,8 +215,8 @@ const TaskCard = memo(function TaskCard({
           <SegmentedControl
             value={task.naming_mode === "template" ? "template" : "fields"}
             options={[
-              { value: "fields", label: "字段模式" },
-              { value: "template", label: "模板模式" },
+              { value: "fields", label: "默认" },
+              { value: "template", label: "自定义" },
             ]}
             onChange={value => onUpdateTask(index, "naming_mode", value)}
             className="shrink-0"
