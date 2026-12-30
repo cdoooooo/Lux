@@ -1458,6 +1458,7 @@ mod tests {
         }
 
         // Explicit custom season/episode template honors dotted tags and unpadded season folder.
+        task.tv_folder_template = "{title} ({year})".into();
         task.tv_season_folder_template = "Season {season}".into();
         task.tv_template = "{en_title}.{season_episode}.{quality}-{release_group}{ext}".into();
         let p = parse_media_filename("Severance.S02E05.1080p.WEB-DL.H.264-NTb.mkv");
