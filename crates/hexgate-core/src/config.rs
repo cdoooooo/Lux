@@ -1285,6 +1285,25 @@ pub struct OrganizerTaskConfig {
     pub movie_naming_fields: Vec<String>,
     #[serde(default)]
     pub tv_naming_fields: Vec<String>,
+    /// Naming strategy for task-planned paths: `"fields"` (default, legacy `" - "` joined
+    /// ordered tags) or `"template"` (free-form templates with custom delimiters).
+    #[serde(default = "default_organizer_naming_mode")]
+    pub naming_mode: String,
+    /// Movie show folder template used when `naming_mode == "template"` (empty = built-in default).
+    #[serde(default)]
+    pub movie_folder_template: String,
+    /// Movie filename template (with optional `{ext}`) used when `naming_mode == "template"`.
+    #[serde(default)]
+    pub movie_template: String,
+    /// TV show folder template used when `naming_mode == "template"` (empty = built-in default).
+    #[serde(default)]
+    pub tv_folder_template: String,
+    /// TV season folder template (`Season {season_num}` or `Season {season_number}`).
+    #[serde(default)]
+    pub tv_season_folder_template: String,
+    /// TV episode filename template (with optional `{ext}`) used in template mode.
+    #[serde(default)]
+    pub tv_template: String,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_yaml_ng::Value>,
 }
@@ -1309,6 +1328,12 @@ impl Default for OrganizerTaskConfig {
             min_video_size_mb: default_organizer_min_video_size_mb(),
             movie_naming_fields: Vec::new(),
             tv_naming_fields: Vec::new(),
+            naming_mode: default_organizer_naming_mode(),
+            movie_folder_template: String::new(),
+            movie_template: String::new(),
+            tv_folder_template: String::new(),
+            tv_season_folder_template: String::new(),
+            tv_template: String::new(),
             extra: BTreeMap::new(),
         }
     }
@@ -1318,6 +1343,11 @@ impl OrganizerTaskConfig {
     /// Return the explicit STRM task index if `strm_task_index >= 0`, or `None` for `-1` (auto-match).
     pub fn explicit_strm_task_index(&self) -> Option<usize> {
         usize::try_from(self.strm_task_index).ok()
+    }
+
+    /// Whether this task formats planned paths with free-form naming templates.
+    pub fn uses_template_naming(&self) -> bool {
+        self.naming_mode.trim().eq_ignore_ascii_case("template")
     }
 }
 
@@ -3372,6 +3402,9 @@ impl HexgateConfig {
             if task.task_type.trim().is_empty() {
                 task.task_type = default_organizer_task_type();
             }
+            if task.naming_mode.trim().is_empty() {
+                task.naming_mode = default_organizer_naming_mode();
+            }
             if task.local_mode.trim().is_empty() {
                 task.local_mode = default_organizer_local_mode();
             }
@@ -4845,6 +4878,10 @@ fn default_organizer_region() -> String {
 fn default_transfer_inbox_dir() -> String {
     DEFAULT_TRANSFER_INBOX_DIR.to_owned()
 }
+fn default_organizer_naming_mode() -> String {
+    "fields".to_owned()
+}
+
 fn default_organizer_task_type() -> String {
     "cloud".to_owned()
 }
@@ -5107,6 +5144,29 @@ fn default_metadata_exts() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn organizer_task_template_fields_default_to_fields_mode_and_roundtrip() {
+        let legacy: OrganizerTaskConfig = serde_yaml_ng::from_str(
+            "name: Legacy\nsource_path: /inbox\nmovie_dest_path: /movies\n",
+        )
+        .expect("legacy task yaml deserializes");
+        assert_eq!(legacy.naming_mode, "fields");
+        assert!(!legacy.uses_template_naming());
+        assert!(legacy.movie_template.is_empty());
+
+        let modern: OrganizerTaskConfig = serde_yaml_ng::from_str(
+            "name: Modern\nnaming_mode: template\nmovie_template: '{en_title}.{year}{ext}'\ntv_season_folder_template: 'Season {season_num}'\n",
+        )
+        .expect("template task yaml deserializes");
+        assert!(modern.uses_template_naming());
+        assert_eq!(modern.movie_template, "{en_title}.{year}{ext}");
+        let back = serde_yaml_ng::to_string(&modern).expect("serialize task");
+        let rt: OrganizerTaskConfig = serde_yaml_ng::from_str(&back).expect("roundtrip task");
+        assert!(rt.uses_template_naming());
+        assert_eq!(rt.tv_season_folder_template, "Season {season_num}");
+    }
+
 
     fn test_temp_dir(label: &str) -> PathBuf {
         let base = std::env::var_os("TMPDIR")

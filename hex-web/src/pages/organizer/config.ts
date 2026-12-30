@@ -4,10 +4,15 @@
  * 拆分自 `Organizer.tsx`：纯搬迁，类型收窄与默认值回填逻辑保持原样。
  */
 import { defaultShareTransfer, defaultTask } from "./constants"
+import { DEFAULT_TASK_TEMPLATES } from "./templateNaming"
 import type { OrganizerConfig } from "./types"
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
+}
+
+function templateText(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() !== "" ? value : fallback
 }
 
 export function normalizeOrganizerConfig(data: unknown): OrganizerConfig {
@@ -39,6 +44,12 @@ export function normalizeOrganizerConfig(data: unknown): OrganizerConfig {
           strm_task_index: typeof task.strm_task_index === "number" ? task.strm_task_index : -1,
           movie_naming_fields: Array.isArray(task.movie_naming_fields) ? task.movie_naming_fields.filter((field): field is string => typeof field === "string") : [],
           tv_naming_fields: Array.isArray(task.tv_naming_fields) ? task.tv_naming_fields.filter((field): field is string => typeof field === "string") : [],
+          naming_mode: task.naming_mode === "template" ? "template" : "fields",
+          movie_folder_template: templateText(task.movie_folder_template, DEFAULT_TASK_TEMPLATES.movie_folder_template),
+          movie_template: templateText(task.movie_template, DEFAULT_TASK_TEMPLATES.movie_template),
+          tv_folder_template: templateText(task.tv_folder_template, DEFAULT_TASK_TEMPLATES.tv_folder_template),
+          tv_season_folder_template: templateText(task.tv_season_folder_template, DEFAULT_TASK_TEMPLATES.tv_season_folder_template),
+          tv_template: templateText(task.tv_template, DEFAULT_TASK_TEMPLATES.tv_template),
         }
       }),
     },

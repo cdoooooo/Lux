@@ -12,9 +12,7 @@ use crate::confidence::CONFIDENCE_LOCKED;
 use crate::episode_plan::{enrich_episode_plan_meta, EpisodePlanEnrichedMeta};
 use crate::media_context::normalized_media_type;
 use crate::naming::{
-    category_dest_path, category_policy_needs_tmdb_metadata, format_episode_filename_with_fields,
-    format_extra_filename_with_fields, format_movie_filename_with_fields, movie_base_name,
-    season_dir_name,
+    category_policy_needs_tmdb_metadata, movie_base_name, resolve_task_target_path,
 };
 use crate::parser::{
     apply_tv_path_context, has_explicit_season_marker, is_extra_or_sample_video,
@@ -169,11 +167,6 @@ pub async fn plan_direct_targets(
     if base_name.trim().is_empty() {
         return Err(HexError::InvalidInput("无法生成有效的媒体目录名".into()));
     }
-    let category_path = normalize_cloud_path(&category_dest_path(
-        &dest_root,
-        Some(&tmdb_match),
-        policy,
-    ));
 
     let mut seen_targets = HashSet::with_capacity(input.files.len());
     let mut plan = DirectTargetPlan {
@@ -190,20 +183,18 @@ pub async fn plan_direct_targets(
                 .and_then(|s| s.to_str())
                 .unwrap_or(src.as_str());
             let parsed = parse_media_filename(file_name);
-            let ext = Path::new(file_name)
-                .extension()
-                .and_then(|s| s.to_str())
-                .map(|s| format!(".{s}"))
-                .unwrap_or_else(|| parsed.ext.clone());
-            let new_name = format_movie_filename_with_fields(
-                &tmdb_match.title,
-                tmdb_match.year,
+            let target_plan = resolve_task_target_path(
+                &input.task,
+                &input.movie_policy,
+                &input.tv_policy,
+                "movie",
                 &parsed,
-                &ext,
-                &input.task.movie_naming_fields,
-            );
-            let remote_dir = normalize_cloud_path(&format!("{category_path}/{base_name}"));
-            let remote_target = normalize_cloud_path(&format!("{remote_dir}/{new_name}"));
+                Some(&tmdb_match),
+                file_name,
+            )?;
+            let new_name = target_plan.target_name;
+            let remote_dir = target_plan.target_dir;
+            let remote_target = target_plan.target_path;
             if !seen_targets.insert(remote_target.to_lowercase()) {
                 return Err(HexError::InvalidInput(format!(
                     "多文件目标路径冲突: {remote_target}"
@@ -316,36 +307,17 @@ pub async fn plan_direct_targets(
             continue;
         }
 
-        let ext = Path::new(file_name)
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| format!(".{s}"))
-            .unwrap_or_else(|| ep.ext.clone());
-
-        let (new_name, target_dir) = if archive_extra {
-            (
-                format_extra_filename_with_fields(
-                    &tmdb_match.title,
-                    ep,
-                    &ext,
-                    &input.task.tv_naming_fields,
-                ),
-                normalize_cloud_path(&format!("{category_path}/{base_name}/extras")),
-            )
-        } else {
-            (
-                format_episode_filename_with_fields(
-                    &tmdb_match.title,
-                    ep,
-                    &ext,
-                    &input.task.tv_naming_fields,
-                ),
-                normalize_cloud_path(&format!(
-                    "{category_path}/{base_name}/{}",
-                    season_dir_name(ep.season.unwrap_or(1))
-                )),
-            )
-        };
+        let target_plan = resolve_task_target_path(
+            &input.task,
+            &input.movie_policy,
+            &input.tv_policy,
+            media_type,
+            ep,
+            Some(&tmdb_match),
+            file_name,
+        )?;
+        let new_name = target_plan.target_name;
+        let target_dir = target_plan.target_dir;
         let remote_target = normalize_cloud_path(&format!("{target_dir}/{new_name}"));
         if !seen_targets.insert(remote_target.to_lowercase()) {
             return Err(HexError::InvalidInput(format!(

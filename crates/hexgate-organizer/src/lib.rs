@@ -74,9 +74,11 @@ pub use naming::{
     category_dest_path, category_policy_needs_tmdb_metadata, cleanup_rendered_path,
     format_episode_filename_with_fields, format_extra_filename_with_fields,
     format_movie_filename_with_fields, match_category, media_tags_for_fields, movie_base_name,
-    normalize_default_tv_template, resolve_task_target_path, sanitize_filename, sanitize_segment,
-    season_dir_name, TargetPathPlan, DEFAULT_MEDIA_TAG_FIELDS, DEFAULT_MOVIE_TEMPLATE,
-    DEFAULT_TV_TEMPLATE,
+    normalize_default_tv_template, resolve_task_target_parts, resolve_task_target_path,
+    sanitize_filename, sanitize_segment, season_dir_name, tokenize_template, TargetPathPlan,
+    TemplatePiece, DEFAULT_MEDIA_TAG_FIELDS, DEFAULT_MOVIE_TEMPLATE, DEFAULT_TASK_MOVIE_FOLDER_TEMPLATE,
+    DEFAULT_TASK_MOVIE_TEMPLATE, DEFAULT_TASK_TV_FOLDER_TEMPLATE, DEFAULT_TASK_TV_SEASON_FOLDER_TEMPLATE,
+    DEFAULT_TASK_TV_TEMPLATE, DEFAULT_TV_TEMPLATE,
 };
 pub use remote_record_resolver::{
     is_path_based_file_id, organizer_record_paths, resolve_remote_organizer_record_file,

@@ -3,6 +3,7 @@
  *
  * 拆分自 `Organizer.tsx`：纯搬迁，取值与字段顺序保持原样。
  */
+import { DEFAULT_TASK_TEMPLATES } from "./templateNaming"
 import type { OrganizerStrmTask, OrganizerTask, ShareTransferConfig } from "./types"
 
 export const organizerRecordFetchLimit = 1000
@@ -35,6 +36,12 @@ export const defaultTask: OrganizerTask = {
   min_video_size_mb: 100,
   movie_naming_fields: [],
   tv_naming_fields: [],
+  naming_mode: "fields",
+  movie_folder_template: DEFAULT_TASK_TEMPLATES.movie_folder_template,
+  movie_template: DEFAULT_TASK_TEMPLATES.movie_template,
+  tv_folder_template: DEFAULT_TASK_TEMPLATES.tv_folder_template,
+  tv_template: DEFAULT_TASK_TEMPLATES.tv_template,
+  tv_season_folder_template: DEFAULT_TASK_TEMPLATES.tv_season_folder_template,
 }
 
 export const defaultShareTransfer: ShareTransferConfig = {

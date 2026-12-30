@@ -22,6 +22,12 @@ export interface OrganizerTask {
   min_video_size_mb: number
   movie_naming_fields: string[]
   tv_naming_fields: string[]
+  naming_mode: string
+  movie_folder_template: string
+  movie_template: string
+  tv_folder_template: string
+  tv_template: string
+  tv_season_folder_template: string
 }
 
 export interface LocalMetadataConfig {

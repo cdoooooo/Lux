@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch"
 import SchedulePicker from "@/components/SchedulePicker"
 import RemoteFolderPicker from "@/components/RemoteFolderPicker"
 import NamingRuleBuilder from "./NamingRuleBuilder"
+import TemplateNamingBuilder from "./TemplateNamingBuilder"
 import { resolveCloudDriverOptionValue, type CloudDriverOption } from "@/lib/config"
 import type { LocalMetadataConfig, OrganizerStrmTask, OrganizerTask } from "./types"
 
@@ -209,18 +210,47 @@ const TaskCard = memo(function TaskCard({
           />
         </div>
 
-        <NamingRuleBuilder
-          title="电影命名规则"
-          kind="movie"
-          value={task.movie_naming_fields}
-          onChange={fields => onUpdateTask(index, "movie_naming_fields", fields)}
-        />
-        <NamingRuleBuilder
-          title="剧集命名规则"
-          kind="tv"
-          value={task.tv_naming_fields}
-          onChange={fields => onUpdateTask(index, "tv_naming_fields", fields)}
-        />
+        <div className="flex items-center justify-between gap-2">
+          <Label className="shrink-0">命名方式</Label>
+          <SegmentedControl
+            value={task.naming_mode === "template" ? "template" : "fields"}
+            options={[
+              { value: "fields", label: "字段模式" },
+              { value: "template", label: "模板模式" },
+            ]}
+            onChange={value => onUpdateTask(index, "naming_mode", value)}
+            className="shrink-0"
+          />
+        </div>
+        {task.naming_mode === "template" ? (
+          <>
+            <TemplateNamingBuilder
+              kind="movie"
+              task={task}
+              onUpdateField={(field, value) => onUpdateTask(index, field, value)}
+            />
+            <TemplateNamingBuilder
+              kind="tv"
+              task={task}
+              onUpdateField={(field, value) => onUpdateTask(index, field, value)}
+            />
+          </>
+        ) : (
+          <>
+            <NamingRuleBuilder
+              title="电影命名规则"
+              kind="movie"
+              value={task.movie_naming_fields}
+              onChange={fields => onUpdateTask(index, "movie_naming_fields", fields)}
+            />
+            <NamingRuleBuilder
+              title="剧集命名规则"
+              kind="tv"
+              value={task.tv_naming_fields}
+              onChange={fields => onUpdateTask(index, "tv_naming_fields", fields)}
+            />
+          </>
+        )}
 
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-secondary/25">
           <label className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-sm">

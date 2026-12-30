@@ -420,25 +420,6 @@ pub fn render_target_path(
     parsed: &ParsedMedia,
     tmdb: Option<&TmdbMatch>,
 ) -> String {
-    let title = tmdb
-        .map(|t| t.title.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&parsed.title);
-    let orig_title = tmdb
-        .map(|t| t.original_title.as_str())
-        .filter(|s| !s.is_empty())
-        .or_else(|| (!parsed.alternate_title.is_empty()).then_some(parsed.alternate_title.as_str()))
-        .unwrap_or(title);
-    let year = tmdb
-        .and_then(|t| t.year)
-        .or(parsed.year)
-        .filter(|&y| y > 0)
-        .map(|y| y.to_string())
-        .unwrap_or_default();
-    let season = parsed.season.unwrap_or(1).max(0);
-    let episode = parsed.episode.unwrap_or(1).max(0);
-    let episode_end = parsed.episode_end.filter(|&end| end > episode);
-
     let is_tv = parsed.season.is_some()
         || parsed.episode.is_some()
         || matches!(parsed.kind, Some(MediaKind::Tv | MediaKind::Anime))
@@ -476,63 +457,7 @@ pub fn render_target_path(
         base_template
     };
 
-    let has_explicit_end = effective_template.contains("{episode_end");
-    let episode_pad_str = match (episode_end, has_explicit_end) {
-        (Some(end), false) => format!("{episode:02}-E{end:02}"),
-        _ => format!("{episode:02}"),
-    };
-    let episode_raw_str = match (episode_end, has_explicit_end) {
-        (Some(end), false) => format!("{episode}-E{end}"),
-        _ => episode.to_string(),
-    };
-    let episode_end_pad = episode_end.map(|e| format!("{e:02}")).unwrap_or_default();
-    let episode_end_raw = episode_end.map(|e| e.to_string()).unwrap_or_default();
-
-    let hdr_str = if !parsed.hdr_formats.is_empty() {
-        parsed.hdr_formats.join(" ")
-    } else {
-        parsed.hdr.clone()
-    };
-    let audio_lang_str = parsed.audio_languages.join(" ");
-    let subtitle_str = parsed.subtitles.join(" ");
-    let custom_str = parsed.custom_attrs.join(" ");
-    let part_str = if !parsed.part.is_empty() {
-        parsed.part.clone()
-    } else if is_tv && parsed.keep_episode_part && parsed.episode_part_num > 0 {
-        format!("part{}", parsed.episode_part_num)
-    } else {
-        String::new()
-    };
-
-    let rendered = effective_template
-        .replace("{title}", &sanitize_filename(title))
-        .replace("{original_title}", &sanitize_filename(orig_title))
-        .replace("{year}", &year)
-        .replace("{season:02}", &format!("{season:02}"))
-        .replace("{season}", &season.to_string())
-        .replace("{episode_end:02}", &episode_end_pad)
-        .replace("{episode_end}", &episode_end_raw)
-        .replace("{episode:02}", &episode_pad_str)
-        .replace("{episode}", &episode_raw_str)
-        .replace("{quality}", &parsed.resolution)
-        .replace("{resolution}", &parsed.resolution)
-        .replace("{source}", &parsed.source)
-        .replace("{release_type}", &parsed.release_type)
-        .replace("{video_codec}", &parsed.video_codec)
-        .replace("{codec}", &parsed.video_codec)
-        .replace("{audio_codec}", &parsed.audio_codec)
-        .replace("{audio_channels}", &parsed.audio_channels)
-        .replace("{audio_language}", &audio_lang_str)
-        .replace("{subtitle}", &subtitle_str)
-        .replace("{hdr}", &hdr_str)
-        .replace("{effect}", &parsed.effect)
-        .replace("{edition}", &parsed.edition)
-        .replace("{release_group}", &sanitize_filename(&parsed.release_group))
-        .replace("{color_depth}", &parsed.color_depth)
-        .replace("{frame_rate}", &parsed.frame_rate)
-        .replace("{part}", &part_str)
-        .replace("{custom}", &custom_str)
-        .replace("{ext}", &parsed.ext);
+    let rendered = render_template_text(effective_template, parsed, tmdb, &parsed.ext, false);
 
     let cleaned = cleanup_rendered_path(&rendered, &parsed.ext);
     let base = base_dir.trim_end_matches('/');
@@ -571,27 +496,566 @@ fn cleanup_segment_delimiters(input: &str) -> String {
     loop {
         let before = s.clone();
         // Strip empty brackets / parens (including whitespace-only interiors)
-        for empty in ["()", "( )", "[]", "[ ]", "【】", "【 】", "（）", "（ ）", "{}"] {
+        for empty in ["()", "( )", "[]", "[ ]", "【】", "【 】", "（）", "（ ）", "{}", "{ }"] {
             s = s.replace(empty, " ");
         }
         // Collapse whitespace
         s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-        // Collapse repeated separators like "- -" or " - - "
+        // Normalize spaces around hyphens or before dots where a field disappeared
+        s = s.replace(" .", ".");
+        // Collapse repeated dots / underscores / hyphens (single '-' in WEB-DL stays intact)
+        while s.contains("..") {
+            s = s.replace("..", ".");
+        }
+        while s.contains("__") {
+            s = s.replace("__", "_");
+        }
         while s.contains("- -") {
             s = s.replace("- -", "-");
         }
-        // Trim leading/trailing dangling dashes or dots
+        while s.contains("--") {
+            s = s.replace("--", "-");
+        }
+        // Collapse mixed delimiter pairs left behind by an empty adjacent field
+        for (pat, repl) in [
+            (".-", "."),
+            ("-.", "."),
+            ("._", "."),
+            ("_.", "."),
+            ("-_", "-"),
+            ("_-", "-"),
+        ] {
+            while s.contains(pat) {
+                s = s.replace(pat, repl);
+            }
+        }
+        // Trim leading/trailing dangling dots, underscores, dashes or whitespace (stem/folder segment)
         s = s
             .trim()
-            .trim_matches(|c: char| c == '-' || c == '–' || c.is_whitespace())
+            .trim_matches(|c: char| {
+                c == '-' || c == '–' || c == '.' || c == '_' || c.is_whitespace()
+            })
             .trim()
             .to_owned();
-        // Normalize spaces around hyphens where a dangling empty side remained
-        s = s.replace(" .", ".");
         if s == before {
             return s;
         }
     }
+}
+
+// =============================================================================
+// Token-based Template Engine (Lux tags + Cinechill-style tag vocabulary)
+// =============================================================================
+
+/// Default task template strings when `naming_mode == "template"` and a field is left empty.
+pub const DEFAULT_TASK_MOVIE_FOLDER_TEMPLATE: &str = "{title} ({year}) {tmdb-{tmdb_id}}";
+pub const DEFAULT_TASK_MOVIE_TEMPLATE: &str =
+    "{en_title}.{year}.{resource_pix}.{web_source}.{resource_type}.{resource_effect}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}";
+pub const DEFAULT_TASK_TV_FOLDER_TEMPLATE: &str = "{title} ({year}) {tmdb-{tmdb_id}}";
+pub const DEFAULT_TASK_TV_SEASON_FOLDER_TEMPLATE: &str = "Season {season_num}";
+pub const DEFAULT_TASK_TV_TEMPLATE: &str =
+    "{en_title}.{season_episode}.{year}.{resource_pix}.{web_source}.{resource_type}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}";
+
+/// A literal text run or a `{tag}` token. Supports one level of nested braces such as
+/// `{tmdb-{tmdb_id}}` so the wrapper braces can be emitted literally around the TMDB id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TemplatePiece {
+    Text(String),
+    Tag(String),
+}
+
+pub fn tokenize_template(template: &str) -> Vec<TemplatePiece> {
+    let mut pieces = Vec::new();
+    let bytes = template.as_bytes();
+    let mut text_start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'{' {
+            let mut depth = 0usize;
+            let mut j = i;
+            let mut close = None;
+            while j < bytes.len() {
+                match bytes[j] {
+                    b'{' => depth += 1,
+                    b'}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            close = Some(j);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            if let Some(end) = close {
+                let inner = template[i + 1..end].trim();
+                if !inner.is_empty() && !inner.contains('/') && !inner.contains('\\') {
+                    if i > text_start {
+                        pieces.push(TemplatePiece::Text(template[text_start..i].to_owned()));
+                    }
+                    pieces.push(TemplatePiece::Tag(inner.to_owned()));
+                    i = end + 1;
+                    text_start = i;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    if text_start < template.len() {
+        pieces.push(TemplatePiece::Text(template[text_start..].to_owned()));
+    }
+    pieces
+}
+
+fn is_trailing_template_delim(c: char) -> bool {
+    matches!(c, '.' | '_' | '-' | ' ' | '\t' | '–')
+}
+
+fn pop_trailing_delimiters(out: &mut String) {
+    while out.chars().last().is_some_and(is_trailing_template_delim) {
+        out.pop();
+    }
+}
+
+/// Resolve a single tag value. `None` means unknown tag (kept literally so typos stay visible);
+/// `Some("")` means a known tag with no value (its adjacent delimiters are elided).
+fn resolve_template_tag(
+    tag: &str,
+    has_explicit_end: bool,
+    parsed: &ParsedMedia,
+    tmdb: Option<&TmdbMatch>,
+    ext: &str,
+) -> Option<String> {
+    let title = tmdb
+        .map(|t| t.title.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&parsed.title);
+    let orig_title = tmdb
+        .map(|t| t.original_title.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| (!parsed.alternate_title.is_empty()).then_some(parsed.alternate_title.as_str()))
+        .unwrap_or(title);
+    let year = tmdb
+        .and_then(|t| t.year)
+        .or(parsed.year)
+        .filter(|&y| y > 0)
+        .map(|y| y.to_string())
+        .unwrap_or_default();
+    let season = parsed.season.unwrap_or(1).max(0);
+    let episode = parsed.episode.unwrap_or(1).max(0);
+    let episode_end = parsed.episode_end.filter(|&end| end > episode);
+
+    let episode_pad_str = match (episode_end, has_explicit_end) {
+        (Some(end), false) => format!("{episode:02}-E{end:02}"),
+        _ => format!("{episode:02}"),
+    };
+    let episode_raw_str = match (episode_end, has_explicit_end) {
+        (Some(end), false) => format!("{episode}-E{end}"),
+        _ => episode.to_string(),
+    };
+
+    let is_tv = parsed.season.is_some()
+        || parsed.episode.is_some()
+        || matches!(parsed.kind, Some(MediaKind::Tv | MediaKind::Anime))
+        || tmdb.is_some_and(|t| t.media_type.eq_ignore_ascii_case("tv"));
+
+    let part_str = if !parsed.part.is_empty() {
+        parsed.part.clone()
+    } else if is_tv && parsed.keep_episode_part && parsed.episode_part_num > 0 {
+        format!("part{}", parsed.episode_part_num)
+    } else {
+        String::new()
+    };
+
+    let value = match tag {
+        "title" => sanitize_filename(title),
+        "en_title" | "original_title" => sanitize_filename(orig_title),
+        "year" => year,
+        "tmdb_id" => tmdb
+            .map(|t| t.tmdb_id)
+            .filter(|&id| id > 0)
+            .or_else(|| parsed.tmdb_id_hint.filter(|&id| id > 0))
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        "tmdb-{tmdb_id}" => tmdb
+            .map(|t| t.tmdb_id)
+            .filter(|&id| id > 0)
+            .or_else(|| parsed.tmdb_id_hint.filter(|&id| id > 0))
+            .map(|id| format!("{{tmdb-{id}}}"))
+            .unwrap_or_default(),
+        "season" | "season_number" => season.to_string(),
+        "season:02" | "season_num" => format!("{season:02}"),
+        "season_episode" => match episode_end {
+            Some(end) => format!("S{season:02}E{episode:02}-E{end:02}"),
+            None => format!("S{season:02}E{episode:02}"),
+        },
+        "episode" => episode_raw_str,
+        "episode:02" => episode_pad_str,
+        "episode_num" => format!("{episode:02}"),
+        "episode_end:02" => episode_end.map(|e| format!("{e:02}")).unwrap_or_default(),
+        "episode_end" => episode_end.map(|e| e.to_string()).unwrap_or_default(),
+        "resource_pix" | "quality" | "resolution" => parsed.resolution.trim().to_owned(),
+        "web_source" => resolve_web_source_tag(parsed),
+        "resource_type" => resolve_resource_type_tag(parsed),
+        "resource_effect" => {
+            if parsed.release_type.eq_ignore_ascii_case("remux") {
+                "REMUX".to_owned()
+            } else {
+                parsed.release_type.trim().to_owned()
+            }
+        }
+        "source" => parsed.source.trim().to_owned(),
+        "release_type" => parsed.release_type.trim().to_owned(),
+        "video_encode" | "video_codec" | "codec" => parsed.video_codec.trim().to_owned(),
+        "audio_encode" => resolve_audio_spec_tag(parsed),
+        "audio_codec" => parsed.audio_codec.trim().to_owned(),
+        "audio_channels" => parsed.audio_channels.trim().to_owned(),
+        "audio_language" => parsed.audio_languages.join(" "),
+        "subtitle" => parsed.subtitles.join(" "),
+        "color_depth" => parsed.color_depth.replace("-bit", "bit").trim().to_owned(),
+        "video_effect" => resolve_video_effect_tag(parsed),
+        "fps" | "frame_rate" => parsed.frame_rate.trim().to_owned(),
+        "hdr" => {
+            if !parsed.hdr_formats.is_empty() {
+                parsed.hdr_formats.join(" ")
+            } else {
+                parsed.hdr.trim().to_owned()
+            }
+        }
+        "effect" => parsed.effect.trim().to_owned(),
+        "edition" => parsed.edition.trim().to_owned(),
+        "release_group" | "resource_team" => sanitize_filename(&parsed.release_group),
+        "part" => part_str,
+        "custom" => parsed.custom_attrs.join(" "),
+        "ext" => ext.to_owned(),
+        _ => return None,
+    };
+    Some(value)
+}
+
+/// Platform code for `{web_source}` (`NF`, `AMZN`, `DSNP`, `ATVP` or `UHD` tier). Empty when the
+/// release has no platform tag, so templates using `{web_source}.{resource_type}` never duplicate
+/// `BluRay`/`WEB-DL` and missing values are cleanly elided.
+fn resolve_web_source_tag(parsed: &ParsedMedia) -> String {
+    let source = parsed.source.trim();
+    if matches!(source, "NF" | "AMZN" | "DSNP" | "ATVP") {
+        return source.to_owned();
+    }
+    for word in parsed
+        .raw_name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        let mapped = match word.to_ascii_uppercase().as_str() {
+            "NF" | "NETFLIX" => "NF",
+            "AMZN" => "AMZN",
+            "DSNP" => "DSNP",
+            "ATVP" => "ATVP",
+            "HMAX" => "HMAX",
+            "HULU" => "HULU",
+            "BILIBILI" => "BILIBILI",
+            "IQIYI" => "IQIYI",
+            "YOUKU" => "YOUKU",
+            _ => continue,
+        };
+        return mapped.to_owned();
+    }
+    if source == "UHD" || source == "UHD BluRay" {
+        "UHD".to_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn resolve_resource_type_tag(parsed: &ParsedMedia) -> String {
+    let source = parsed.source.trim();
+    match source {
+        "" | "REMUX" | "NF" | "AMZN" | "DSNP" | "ATVP" => String::new(),
+        "UHD BluRay" => "BluRay".to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+/// Combined audio specification for `{audio_encode}` (codec with inner spaces dotted + channels),
+/// e.g. `DTS-HD.MA.7.1` or `TrueHD.Atmos.5.1`.
+fn resolve_audio_spec_tag(parsed: &ParsedMedia) -> String {
+    let codec = if !parsed.audio_codec.trim().is_empty() {
+        parsed.audio_codec.trim().to_owned()
+    } else {
+        parsed.audio_codecs.join(".")
+    };
+    let codec_dots = codec
+        .replace(' ', ".")
+        .trim_matches('.')
+        .to_owned();
+    let channels = parsed.audio_channels.trim();
+    if codec_dots.is_empty() {
+        return channels.to_owned();
+    }
+    if !channels.is_empty() && !codec_dots.ends_with(channels) {
+        format!("{codec_dots}.{channels}")
+    } else {
+        codec_dots
+    }
+}
+
+/// Short dynamic-range tags joined by `.` for `{video_effect}` (e.g. `DV`, `DV.HDR10+`).
+fn resolve_video_effect_tag(parsed: &ParsedMedia) -> String {
+    let sources: Vec<String> = if !parsed.hdr_formats.is_empty() {
+        parsed.hdr_formats.clone()
+    } else if !parsed.hdr.trim().is_empty() {
+        vec![parsed.hdr.trim().to_owned()]
+    } else {
+        Vec::new()
+    };
+    let mut out: Vec<&str> = Vec::new();
+    let mut push = |item: &'static str| {
+        if !out.contains(&item) {
+            out.push(item);
+        }
+    };
+    for entry in &sources {
+        let upper = entry.to_ascii_uppercase();
+        let tokens: Vec<&str> = upper
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '+')
+            .filter(|s| !s.is_empty())
+            .collect();
+        if upper.contains("DOLBY VISION") || tokens.contains(&"DV") {
+            push("DV");
+        }
+        if upper.contains("HDR10+") || tokens.contains(&"HDR10+") {
+            push("HDR10+");
+        } else if tokens.contains(&"HDR10") {
+            push("HDR10");
+        }
+        if tokens.contains(&"HDR") {
+            push("HDR");
+        }
+        if tokens.contains(&"HLG") {
+            push("HLG");
+        }
+    }
+    out.join(".")
+}
+
+fn render_template_text(
+    template: &str,
+    parsed: &ParsedMedia,
+    tmdb: Option<&TmdbMatch>,
+    ext: &str,
+    single_segment: bool,
+) -> String {
+    let has_explicit_end = template.contains("{episode_end");
+    let mut out = String::with_capacity(template.len() + 32);
+    for piece in tokenize_template(template) {
+        match piece {
+            TemplatePiece::Text(text) => {
+                if single_segment {
+                    for ch in text.chars() {
+                        out.push(if ch == '/' || ch == '\\' { ' ' } else { ch });
+                    }
+                } else {
+                    out.push_str(&text);
+                }
+            }
+            TemplatePiece::Tag(tag) => {
+                match resolve_template_tag(&tag, has_explicit_end, parsed, tmdb, ext) {
+                    Some(value) if value.trim().is_empty() => pop_trailing_delimiters(&mut out),
+                    Some(value) => out.push_str(value.trim()),
+                    None => {
+                        out.push('{');
+                        out.push_str(&tag);
+                        out.push('}');
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn render_task_folder_segment(
+    template: &str,
+    fallback: &str,
+    parsed: &ParsedMedia,
+    tmdb: Option<&TmdbMatch>,
+    ext: &str,
+) -> String {
+    let raw = render_template_text(template, parsed, tmdb, ext, true);
+    let cleaned = cleanup_segment_delimiters(&raw);
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        fallback.to_owned()
+    } else {
+        cleaned
+    }
+}
+
+fn render_task_file_name(
+    template: &str,
+    fallback_stem: &str,
+    parsed: &ParsedMedia,
+    tmdb: Option<&TmdbMatch>,
+    ext: &str,
+    is_tv: bool,
+) -> String {
+    // Filename templates may omit `{ext}`; strip it from the body and append extension once.
+    let mut stem_template = template.replace("{ext}", "");
+    if is_tv && parsed.keep_episode_part && parsed.episode_part_num > 0 && !template.contains("{part}")
+    {
+        stem_template.push_str(&format!(" - part{}", parsed.episode_part_num));
+    }
+    let raw = render_template_text(&stem_template, parsed, tmdb, ext, true);
+    let mut stem = cleanup_segment_delimiters(&raw);
+    if stem.is_empty() || stem == "." || stem == ".." {
+        stem = fallback_stem.to_owned();
+    }
+    format!("{stem}{ext}")
+}
+
+/// Media-agnostic task path pieces. `sub_dir` is relative to `category_root` and uses `/`
+/// separators (already sanitized to single safe segments, never `.` or `..`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskTargetParts {
+    pub category: String,
+    pub category_root: String,
+    pub sub_dir: String,
+    pub target_name: String,
+    pub is_extra: bool,
+}
+
+/// Compute task target directory/name parts shared by cloud tasks (`resolve_task_target_path`),
+/// direct upload plans and local tasks. In `fields` mode (default) output is byte-for-byte the
+/// legacy `" - "` joined naming fields; in `template` mode free-form templates are used.
+pub fn resolve_task_target_parts(
+    task: &OrganizerTaskConfig,
+    movie_policy: &CategoryPolicyConfig,
+    tv_policy: &CategoryPolicyConfig,
+    media_type: &str,
+    parsed: &ParsedMedia,
+    tmdb: Option<&TmdbMatch>,
+    file_name: &str,
+    route_extras: bool,
+) -> Result<TaskTargetParts> {
+    let is_tv = media_type.eq_ignore_ascii_case("tv")
+        || (media_type.is_empty() && matches!(parsed.kind, Some(MediaKind::Tv | MediaKind::Anime)));
+    let dest_root = if is_tv {
+        task.tv_dest_path.trim()
+    } else {
+        task.movie_dest_path.trim()
+    };
+    if dest_root.is_empty() {
+        return Err(HexError::Config(format!(
+            "organizer task '{}' has no destination path for {}",
+            task.name,
+            if is_tv { "tv" } else { "movie" }
+        )));
+    }
+    let policy = if is_tv { tv_policy } else { movie_policy };
+    let title = tmdb
+        .map(|t| t.title.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&parsed.title);
+    let year = tmdb.and_then(|t| t.year).or(parsed.year);
+    let default_show_folder = movie_base_name(title, year);
+    if default_show_folder.is_empty() {
+        return Err(HexError::InvalidInput("cannot format empty media title".into()));
+    }
+
+    let category = match_category(tmdb, policy).unwrap_or_default();
+    let category_root = category_dest_path(dest_root, tmdb, policy);
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| format!(".{s}"))
+        .unwrap_or_else(|| parsed.ext.clone());
+
+    let use_templates = task.uses_template_naming();
+    let (sub_dir, target_name, is_extra) = if is_tv {
+        if route_extras {
+            let show_folder = if use_templates {
+                let tpl = if task.tv_folder_template.trim().is_empty() {
+                    DEFAULT_TASK_TV_FOLDER_TEMPLATE
+                } else {
+                    task.tv_folder_template.as_str()
+                };
+                render_task_folder_segment(tpl, &default_show_folder, parsed, tmdb, &ext)
+            } else {
+                default_show_folder.clone()
+            };
+            let name = format_extra_filename_with_fields(title, parsed, &ext, &task.tv_naming_fields);
+            (format!("{show_folder}/extras"), name, true)
+        } else {
+            let show_folder = if use_templates {
+                let tpl = if task.tv_folder_template.trim().is_empty() {
+                    DEFAULT_TASK_TV_FOLDER_TEMPLATE
+                } else {
+                    task.tv_folder_template.as_str()
+                };
+                render_task_folder_segment(tpl, &default_show_folder, parsed, tmdb, &ext)
+            } else {
+                default_show_folder.clone()
+            };
+            if use_templates {
+                let season_tpl = if task.tv_season_folder_template.trim().is_empty() {
+                    DEFAULT_TASK_TV_SEASON_FOLDER_TEMPLATE
+                } else {
+                    task.tv_season_folder_template.as_str()
+                };
+                let s = parsed.season.unwrap_or(1);
+                let season_folder = render_task_folder_segment(
+                    season_tpl,
+                    &season_dir_name(s),
+                    parsed,
+                    tmdb,
+                    &ext,
+                );
+                let file_tpl = if task.tv_template.trim().is_empty() {
+                    DEFAULT_TASK_TV_TEMPLATE
+                } else {
+                    task.tv_template.as_str()
+                };
+                let name =
+                    render_task_file_name(file_tpl, &default_show_folder, parsed, tmdb, &ext, true);
+                (format!("{show_folder}/{season_folder}"), name, false)
+            } else {
+                let s = parsed.season.unwrap_or(1);
+                let season_folder = season_dir_name(s);
+                let name =
+                    format_episode_filename_with_fields(title, parsed, &ext, &task.tv_naming_fields);
+                (format!("{show_folder}/{season_folder}"), name, false)
+            }
+        }
+    } else if use_templates {
+        let folder_tpl = if task.movie_folder_template.trim().is_empty() {
+            DEFAULT_TASK_MOVIE_FOLDER_TEMPLATE
+        } else {
+            task.movie_folder_template.as_str()
+        };
+        let show_folder =
+            render_task_folder_segment(folder_tpl, &default_show_folder, parsed, tmdb, &ext);
+        let file_tpl = if task.movie_template.trim().is_empty() {
+            DEFAULT_TASK_MOVIE_TEMPLATE
+        } else {
+            task.movie_template.as_str()
+        };
+        let name =
+            render_task_file_name(file_tpl, &default_show_folder, parsed, tmdb, &ext, false);
+        (show_folder, name, false)
+    } else {
+        let name =
+            format_movie_filename_with_fields(title, year, parsed, &ext, &task.movie_naming_fields);
+        (default_show_folder, name, false)
+    };
+
+    Ok(TaskTargetParts {
+        category,
+        category_root,
+        sub_dir,
+        target_name,
+        is_extra,
+    })
 }
 
 /// Resolve full canonical destination path for an [`OrganizerTaskConfig`] + [`CategoryPolicyConfig`]
@@ -605,70 +1069,28 @@ pub fn resolve_task_target_path(
     tmdb: Option<&TmdbMatch>,
     file_name: &str,
 ) -> Result<TargetPathPlan> {
-    let is_tv = media_type.eq_ignore_ascii_case("tv")
-        || (media_type.is_empty()
-            && matches!(parsed.kind, Some(MediaKind::Tv | MediaKind::Anime)));
-
-    let dest_root = if is_tv {
-        task.tv_dest_path.trim()
-    } else {
-        task.movie_dest_path.trim()
-    };
-    if dest_root.is_empty() {
-        return Err(HexError::Config(format!(
-            "organizer task '{}' has no destination path for {}",
-            task.name,
-            if is_tv { "tv" } else { "movie" }
-        )));
-    }
-
-    let policy = if is_tv { tv_policy } else { movie_policy };
-    let title = tmdb
-        .map(|t| t.title.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&parsed.title);
-    let year = tmdb.and_then(|t| t.year).or(parsed.year);
-    let base_name = movie_base_name(title, year);
-    if base_name.is_empty() {
-        return Err(HexError::InvalidInput("cannot format empty media title".into()));
-    }
-
-    let category = match_category(tmdb, policy).unwrap_or_default();
-    let category_root = category_dest_path(dest_root, tmdb, policy);
-    let ext = Path::new(file_name)
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| format!(".{s}"))
-        .unwrap_or_else(|| parsed.ext.clone());
-
-    let (target_dir, target_name, is_extra) = if is_tv {
-        let show_dir = format!("{}/{base_name}", category_root.trim_end_matches('/'));
-        if should_archive_to_extras(parsed, file_name) {
-            let dir = format!("{show_dir}/extras");
-            let name = format_extra_filename_with_fields(title, parsed, &ext, &task.tv_naming_fields);
-            (dir, name, true)
-        } else {
-            let s = parsed.season.unwrap_or(1);
-            let dir = format!("{show_dir}/{}", season_dir_name(s));
-            let name =
-                format_episode_filename_with_fields(title, parsed, &ext, &task.tv_naming_fields);
-            (dir, name, false)
-        }
-    } else {
-        let dir = format!("{}/{base_name}", category_root.trim_end_matches('/'));
-        let name =
-            format_movie_filename_with_fields(title, year, parsed, &ext, &task.movie_naming_fields);
-        (dir, name, false)
-    };
-
-    let target_dir = normalize_cloud_path(&target_dir);
-    let target_path = normalize_cloud_path(&format!("{target_dir}/{target_name}"));
+    let parts = resolve_task_target_parts(
+        task,
+        movie_policy,
+        tv_policy,
+        media_type,
+        parsed,
+        tmdb,
+        file_name,
+        should_archive_to_extras(parsed, file_name),
+    )?;
+    let target_dir = normalize_cloud_path(&format!(
+        "{}/{}",
+        parts.category_root.trim_end_matches('/'),
+        parts.sub_dir
+    ));
+    let target_path = normalize_cloud_path(&format!("{target_dir}/{}", parts.target_name));
     Ok(TargetPathPlan {
-        category,
+        category: parts.category,
         target_dir,
-        target_name,
+        target_name: parts.target_name,
         target_path,
-        is_extra,
+        is_extra: parts.is_extra,
     })
 }
 
@@ -864,5 +1286,216 @@ mod tests {
             without_part,
             "/Media/TV/再见爱人 (2021)/Season 4/再见爱人 S04E03.mp4"
         );
+    }
+    #[test]
+    fn cleanup_segment_delimiters_handles_double_dots_and_mixed_pairs() {
+        assert_eq!(cleanup_segment_delimiters("Title.1996..BluRay"), "Title.1996.BluRay");
+        assert_eq!(cleanup_segment_delimiters("Title.1996.-FRDS"), "Title.1996.FRDS");
+        assert_eq!(cleanup_segment_delimiters("Title-.1996"), "Title.1996");
+        assert_eq!(cleanup_segment_delimiters("..leading"), "leading");
+        assert_eq!(cleanup_segment_delimiters("trailing.."), "trailing");
+        assert_eq!(cleanup_segment_delimiters("WEB-DL.x265"), "WEB-DL.x265");
+    }
+
+    #[test]
+    fn template_engine_maps_cc_tags_and_elides_missing_values() {
+        let mut p = parse_media_filename("Movie.2019.2160p.BluRay.HEVC.mkv");
+        p.title = "Movie".into();
+        p.alternate_title = "The Wandering Earth".into();
+        p.resolution = "2160p".into();
+        p.source = "BluRay".into();
+        p.release_type = "Remux".into();
+        p.video_codec = "HEVC".into();
+        p.color_depth = "10-bit".into();
+        p.hdr_formats = vec!["Dolby Vision".into()];
+        p.frame_rate = "60fps".into();
+        p.audio_codec = "DTS-HD MA".into();
+        p.audio_channels = "7.1".into();
+        p.release_group = "CHD".into();
+
+        let tm = TmdbMatch {
+            tmdb_id: 521777,
+            title: "流浪地球".into(),
+            original_title: "The Wandering Earth".into(),
+            year: Some(2019),
+            media_type: "movie".into(),
+            ..Default::default()
+        };
+
+        let out = render_target_path(
+            "/Media",
+            "{en_title}.{year}.{resource_pix}.{web_source}.{resource_type}.{resource_effect}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}",
+            &p,
+            Some(&tm),
+        );
+        assert_eq!(
+            out,
+            "/Media/The Wandering Earth.2019.2160p.BluRay.REMUX.HEVC.10bit.DV.60fps.DTS-HD.MA.7.1-CHD.mkv"
+        );
+
+        // Nested tmdb token renders literal wrapper braces, and disappears cleanly when id is 0.
+        let folder_ok = render_task_folder_segment(
+            DEFAULT_TASK_MOVIE_FOLDER_TEMPLATE,
+            "fallback",
+            &p,
+            Some(&tm),
+            ".mkv",
+        );
+        assert_eq!(folder_ok, "流浪地球 (2019) {tmdb-521777}");
+
+        let mut tm_no_id = tm.clone();
+        tm_no_id.tmdb_id = 0;
+        let folder_no_id = render_task_folder_segment(
+            DEFAULT_TASK_MOVIE_FOLDER_TEMPLATE,
+            "fallback",
+            &p,
+            Some(&tm_no_id),
+            ".mkv",
+        );
+        assert_eq!(folder_no_id, "流浪地球 (2019)");
+
+        // Nested token is tokenized as ONE tag token, not split at inner braces.
+        let pieces = tokenize_template("{tmdb-{tmdb_id}}");
+        assert_eq!(pieces, vec![TemplatePiece::Tag("tmdb-{tmdb_id}".to_owned())]);
+
+        // Unknown tags stay literal so typos do not silently disappear.
+        let unknown = render_template_text("{title}-{typo_tag}", &p, Some(&tm), ".mkv", true);
+        assert_eq!(unknown, "流浪地球-{typo_tag}");
+    }
+
+    #[test]
+    fn task_template_power_set_never_produces_double_dots_or_dangling_separators() {
+        let base = parse_media_filename("Movie.2019.1080p.BluRay.HEVC.10bit.DTS-HD.7.1-CHD.mkv");
+        let tm_base = TmdbMatch {
+            tmdb_id: 521777,
+            title: "测试电影".into(),
+            original_title: "The Wandering Earth".into(),
+            year: Some(2019),
+            media_type: "movie".into(),
+            ..Default::default()
+        };
+        let policy_m = CategoryPolicyConfig::default();
+        let policy_t = CategoryPolicyConfig::default();
+
+        let mut task = OrganizerTaskConfig {
+            naming_mode: "template".into(),
+            movie_dest_path: "/Media/电影".into(),
+            tv_dest_path: "/Media/电视剧".into(),
+            movie_folder_template: DEFAULT_TASK_MOVIE_FOLDER_TEMPLATE.into(),
+            movie_template: DEFAULT_TASK_MOVIE_TEMPLATE.into(),
+            tv_folder_template: DEFAULT_TASK_TV_FOLDER_TEMPLATE.into(),
+            tv_season_folder_template: DEFAULT_TASK_TV_SEASON_FOLDER_TEMPLATE.into(),
+            tv_template: DEFAULT_TASK_TV_TEMPLATE.into(),
+            ..Default::default()
+        };
+
+        for mask in 0u32..256 {
+            let mut p = base.clone();
+            p.season = Some(2);
+            p.episode = Some(5);
+            let mut tm = tm_base.clone();
+            if mask & 1 != 0 {
+                tm.year = None;
+                p.year = None;
+            }
+            if mask & 2 != 0 {
+                p.source.clear();
+            }
+            if mask & 4 != 0 {
+                p.video_codec.clear();
+            }
+            if mask & 8 != 0 {
+                p.color_depth.clear();
+            }
+            if mask & 16 != 0 {
+                p.audio_codec.clear();
+                p.audio_channels.clear();
+                p.audio_codecs.clear();
+            }
+            if mask & 32 != 0 {
+                p.release_group.clear();
+            }
+            if mask & 64 != 0 {
+                p.resolution.clear();
+            }
+            if mask & 128 != 0 {
+                tm.tmdb_id = 0;
+            }
+
+            for media_type in ["movie", "tv"] {
+                let plan = resolve_task_target_path(
+                    &task,
+                    &policy_m,
+                    &policy_t,
+                    media_type,
+                    &p,
+                    Some(&tm),
+                    "Sample.mkv",
+                )
+                .expect("template plan must succeed");
+                let stem = plan
+                    .target_name
+                    .strip_suffix(".mkv")
+                    .unwrap_or_else(|| panic!("missing single ext in {} (mask={mask})", plan.target_name));
+                assert!(
+                    !plan.target_name.contains("..") && !stem.is_empty(),
+                    "double dot or empty stem in {} (mask={mask}, {media_type})",
+                    plan.target_name
+                );
+                assert_eq!(plan.target_name.matches(".mkv").count(), 1, "got {}", plan.target_name);
+                assert!(
+                    !stem.starts_with(|c: char| matches!(c, '.' | '-' | '_'))
+                        && !stem.ends_with(|c: char| matches!(c, '.' | '-' | '_')),
+                    "dangling separator on stem '{stem}' (mask={mask}, {media_type})"
+                );
+                assert!(!stem.contains(" - "), "unexpected legacy separator in {stem}");
+                let folder = plan.target_dir.rsplit('/').next().unwrap_or_default();
+                assert!(
+                    !folder.is_empty() && folder != "." && folder != ".." && !folder.contains(".."),
+                    "invalid folder '{folder}' (mask={mask})"
+                );
+            }
+        }
+
+        // Explicit custom season/episode template honors dotted tags and unpadded season folder.
+        task.tv_season_folder_template = "Season {season}".into();
+        task.tv_template = "{en_title}.{season_episode}.{quality}-{release_group}{ext}".into();
+        let p = parse_media_filename("Severance.S02E05.1080p.WEB-DL.H.264-NTb.mkv");
+        let tm = TmdbMatch {
+            tmdb_id: 95396,
+            title: "人生切割术".into(),
+            original_title: "Severance".into(),
+            year: Some(2022),
+            media_type: "tv".into(),
+            ..Default::default()
+        };
+        let plan = resolve_task_target_path(&task, &policy_m, &policy_t, "tv", &p, Some(&tm), "a.mkv")
+            .expect("tv template plan");
+        assert!(plan.target_dir.ends_with("/人生切割术 (2022)/Season 2"), "dir={}", plan.target_dir);
+        assert!(plan.target_name.contains(".S02E05."), "name={}", plan.target_name);
+    }
+
+    #[test]
+    fn task_fields_mode_default_remains_legacy_dash_joined() {
+        let task = OrganizerTaskConfig {
+            movie_dest_path: "/Media/电影".into(),
+            movie_naming_fields: vec!["quality".into(), "source".into()],
+            ..Default::default()
+        };
+        assert_eq!(task.naming_mode, "fields");
+        assert!(!task.uses_template_naming());
+        let p = parse_media_filename("Movie.2019.1080p.BluRay.mkv");
+        let plan = resolve_task_target_path(
+            &task,
+            &CategoryPolicyConfig::default(),
+            &CategoryPolicyConfig::default(),
+            "movie",
+            &p,
+            None,
+            "Movie.2019.1080p.BluRay.mkv",
+        )
+        .expect("fields plan");
+        assert!(plan.target_name.contains(" - "), "got {}", plan.target_name);
+        assert!(plan.target_name.ends_with(".mkv"));
     }
 }
