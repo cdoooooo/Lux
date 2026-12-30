@@ -1,0 +1,74 @@
+name: Build test image to GHCR
+
+on:
+  push:
+    branches:
+      - build/ghcr-test
+  workflow_dispatch:
+
+concurrency:
+  group: ghcr-test-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/cdoooooo/lux
+  RUNTIME_IMAGE: ghcr.io/cdoooooo/lux-runtime
+  RUNTIME_TAG: hex-distroless-v1-amd64
+  IMAGE_TAG: template-naming
+  RUNTIME_IMAGE_TAG: template-naming-amd64
+
+jobs:
+  build:
+    name: Build linux/amd64 test image
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Expose GitHub Actions runtime for Buildx GHA cache
+        uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push zero-FFmpeg runtime
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --file ./runtime/Dockerfile \
+            --build-arg "LUX_RUNTIME_VERSION=${RUNTIME_TAG}" \
+            --tag "${RUNTIME_IMAGE}:${RUNTIME_TAG}" \
+            --tag "${RUNTIME_IMAGE}:${RUNTIME_IMAGE_TAG}" \
+            --cache-from "type=gha,scope=lux-runtime-hex-distroless-amd64" \
+            --cache-to "type=gha,mode=max,scope=lux-runtime-hex-distroless-amd64" \
+            --push \
+            .
+
+      - name: Build and push Lux image
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --file ./Dockerfile \
+            --build-arg "LUX_RUNTIME_IMAGE=${RUNTIME_IMAGE}:${RUNTIME_TAG}" \
+            --build-arg "LUX_VERSION=${IMAGE_TAG}" \
+            --build-arg "LUX_REVISION=${{ github.sha }}" \
+            --tag "${IMAGE}:${IMAGE_TAG}" \
+            --tag "${IMAGE}:sha-${GITHUB_SHA::8}" \
+            --cache-from "type=gha,scope=lux-hex-amd64" \
+            --cache-to "type=gha,mode=max,scope=lux-hex-amd64" \
+            --provenance=mode=max \
+            --sbom=true \
+            --push \
+            .
