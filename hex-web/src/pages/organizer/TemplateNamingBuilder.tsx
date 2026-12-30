@@ -87,7 +87,7 @@ export default function TemplateNamingBuilder({
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <Label className="shrink-0">{kind === "movie" ? "电影自定义命名" : "剧集自定义命名"}</Label>
+        <Label className="shrink-0">{kind === "movie" ? "电影命名规则" : "剧集命名规则"}</Label>
         <code className="max-w-full break-all rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
           {preview}
         </code>
@@ -108,7 +108,6 @@ export default function TemplateNamingBuilder({
               type="button"
               variant="outline"
               size="xs"
-              title="点击删除"
               onClick={() => removeAt(index)}
               className="h-7 gap-1 border-primary/25 bg-primary/10 text-primary hover:bg-primary/15"
             >
@@ -136,14 +135,13 @@ export default function TemplateNamingBuilder({
         {templateTagGroups(kind).map(group => (
           <div key={group.key} className="space-y-1">
             <span className="text-[11px] text-muted-foreground">{group.label}</span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {group.fields.map(item => (
                 <Button
                   key={item.tag}
                   type="button"
                   variant="outline"
                   size="xs"
-                  title={`{${item.tag}}`}
                   onClick={() => appendTag(item.tag)}
                   className="h-7 bg-card text-foreground hover:border-primary hover:bg-card/70 hover:text-primary"
                 >
@@ -155,16 +153,15 @@ export default function TemplateNamingBuilder({
         ))}
         <div className="space-y-1">
           <span className="text-[11px] text-muted-foreground">字符库</span>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {CHAR_LIBRARY.map(item => (
               <Button
                 key={item.label}
                 type="button"
                 variant="outline"
                 size="xs"
-                title={item.label}
                 onClick={() => appendChar(item.value)}
-                className="h-7 bg-card px-2 text-foreground hover:border-primary hover:bg-card/70 hover:text-primary"
+                className="h-7 bg-card text-foreground hover:border-primary hover:bg-card/70 hover:text-primary"
               >
                 {item.label}
               </Button>
