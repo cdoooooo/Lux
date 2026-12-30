@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   CHAR_LIBRARY,
   DEFAULT_TASK_TEMPLATES,
+  appendTemplateChar,
+  appendTemplateTag,
   cleanupTemplateSegment,
   editableTemplateSegments,
-  insertCharAt,
-  insertTagAt,
   renderTemplatePreviewSegment,
   serializeTemplateSegments,
   templateTagGroups,
@@ -63,12 +63,12 @@ describe("organizer template naming", () => {
     expect(cleanupTemplateSegment("Title.1996..BluRay")).toBe("Title.1996.BluRay");
   });
 
-  it("inserts only palette tags and characters as independent non-editable chips", () => {
+  it("appends palette tags and characters at the end as non-editable chips", () => {
     const segs = editableTemplateSegments("{title}.{year}", false);
-    const inserted = insertTagAt(segs, "resolution", 1);
-    expect(serializeTemplateSegments(inserted.segments, false)).toBe("{title}{resolution}.{year}");
-    const dot = insertCharAt(segs, ".", 1);
-    expect(dot.segments.filter(seg => seg.kind === "text")).toHaveLength(2);
-    expect(insertCharAt(segs, "中", 1).segments).toBe(segs);
+    const inserted = appendTemplateTag(segs, "resolution");
+    expect(serializeTemplateSegments(inserted, false)).toBe("{title}.{year}{resolution}");
+    const dot = appendTemplateChar(segs, ".");
+    expect(dot[dot.length - 1]).toEqual({ kind: "text", text: "." });
+    expect(appendTemplateChar(segs, "中")).toBe(segs);
   });
 });
