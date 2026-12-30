@@ -5,11 +5,11 @@ import {
   CHAR_LIBRARY,
   DEFAULT_TASK_TEMPLATE_BY_FIELD,
   DEFAULT_TASK_TEMPLATES,
+  appendTemplateChar,
+  appendTemplateTag,
   charChipLabel,
   cleanupTemplateSegment,
   editableTemplateSegments,
-  insertCharAt,
-  insertTagAt,
   isFilenameTemplateField,
   removeTemplateSegmentAt,
   renderTemplatePreviewSegment,
@@ -59,7 +59,7 @@ test("nested tmdb tag stays one chip and filename ext is fixed at end", () => {
   assert.ok(!isFilenameTemplateField("movie_folder_template"))
 })
 
-test("insert and remove segments are click-only chips that never merge or accept free text", () => {
+test("append-only segments never merge or accept free text and delete whole chips", () => {
   const base = editableTemplateSegments("{title}.{year}", false)
   assert.deepEqual(base, [
     { kind: "tag", tag: "title" },
@@ -67,27 +67,23 @@ test("insert and remove segments are click-only chips that never merge or accept
     { kind: "tag", tag: "year" },
   ])
 
-  const r1 = insertTagAt(base, "resolution", 1)
-  assert.equal(serializeTemplateSegments(r1.segments, false), "{title}{resolution}.{year}")
+  // Always appended to the end, never inserted in the middle.
+  const appendedTag = appendTemplateTag(base, "resolution")
+  assert.equal(serializeTemplateSegments(appendedTag, false), "{title}.{year}{resolution}")
 
-  // Each character-library click creates one independent char chip.
-  const twoTags = editableTemplateSegments("{title}{year}", false)
-  const r2 = insertCharAt(twoTags, ".", 1)
-  assert.equal(serializeTemplateSegments(r2.segments, false), "{title}.{year}")
-  assert.equal(r2.cursor, 2)
-  const r3 = insertCharAt(r2.segments, ".", 2)
-  assert.deepEqual(r3.segments, [
-    { kind: "tag", tag: "title" },
+  const appendedChar = appendTemplateChar(base, ".")
+  assert.deepEqual(appendedChar[appendedChar.length - 1], { kind: "text", text: "." })
+  const twoDots = appendTemplateChar(appendedChar, ".")
+  assert.equal(twoDots.length, appendedChar.length + 1)
+  assert.deepEqual(twoDots.slice(-2), [
     { kind: "text", text: "." },
     { kind: "text", text: "." },
-    { kind: "tag", tag: "year" },
   ])
 
-  // Characters outside CHAR_LIBRARY (including Chinese) cannot be inserted.
-  const rejected = insertCharAt(twoTags, "中", 1)
-  assert.deepEqual(rejected, { segments: twoTags, cursor: 1 })
+  // Characters outside CHAR_LIBRARY (including Chinese) are rejected.
+  assert.deepEqual(appendTemplateChar(base, "中"), base)
 
-  // Removing one segment never merges neighbors into a multi-char text block.
+  // Clicking a chip deletes only that segment; neighbors are never merged.
   const removed = removeTemplateSegmentAt(editableTemplateSegments("{a}-{b}-{c}", false), 2)
   assert.deepEqual(removed, [
     { kind: "tag", tag: "a" },

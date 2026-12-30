@@ -213,30 +213,20 @@ export function normalizeTemplateSegments(
   return segments.filter(seg => seg.kind === "tag" || seg.text !== "" || !dropEmptyText)
 }
 
-function clampCursor(index: number, length: number): number {
-  return Math.max(0, Math.min(index, length))
-}
-
-export function insertTagAt(
+/** 只允许从前往后追加到末尾：标签一颗胶囊，字符库字符也是一颗独立胶囊，不可键入修改。 */
+export function appendTemplateTag(
   segments: TemplateSegment[],
   tag: string,
-  cursor: number,
-): { segments: TemplateSegment[]; cursor: number } {
-  const pos = clampCursor(cursor, segments.length)
-  const next = [...segments.slice(0, pos), { kind: "tag" as const, tag }, ...segments.slice(pos)]
-  return { segments: next, cursor: pos + 1 }
+): TemplateSegment[] {
+  return [...segments, { kind: "tag", tag }]
 }
 
-/** 点击字符库添加一个独立的字符胶囊（只允许字符库字符，绝不合并、不可键入修改）。 */
-export function insertCharAt(
+export function appendTemplateChar(
   segments: TemplateSegment[],
   char: string,
-  cursor: number,
-): { segments: TemplateSegment[]; cursor: number } {
-  const pos = clampCursor(cursor, segments.length)
-  if (!CHAR_VALUES.has(char)) return { segments, cursor: pos }
-  const next = [...segments.slice(0, pos), { kind: "text" as const, text: char }, ...segments.slice(pos)]
-  return { segments: next, cursor: pos + 1 }
+): TemplateSegment[] {
+  if (!CHAR_VALUES.has(char)) return segments
+  return [...segments, { kind: "text", text: char }]
 }
 
 export function removeTemplateSegmentAt(
