@@ -35,7 +35,7 @@ export const DEFAULT_TASK_TEMPLATES = {
   movie_template:
     "{en_title}.{year}.{resource_pix}.{web_source}.{resource_type}.{resource_effect}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}",
   tv_folder_template: "{title} ({year}) {tmdb-{tmdb_id}}",
-  tv_season_folder_template: "Season {season_num}",
+  tv_season_folder_template: "{season_word} {season_num}",
   tv_template:
     "{en_title}.{season_episode}.{year}.{resource_pix}.{web_source}.{resource_type}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}",
 } as const
@@ -65,6 +65,12 @@ export const CHAR_LIBRARY: ReadonlyArray<{ label: string; value: string }> = [
   { label: "}", value: "}" },
 ]
 
+const CHAR_VALUES = new Set(CHAR_LIBRARY.map(item => item.value))
+
+export function charChipLabel(value: string): string {
+  return value === " " ? "空格" : value
+}
+
 export function templateTagGroups(kind: TemplateKind): TemplateTagGroup[] {
   const basic: TemplateTagGroup = {
     key: "basic",
@@ -83,6 +89,7 @@ export function templateTagGroups(kind: TemplateKind): TemplateTagGroup[] {
     key: "episode",
     label: "剧集专属",
     fields: [
+      { tag: "season_word", label: "Season" },
       { tag: "season_episode", label: "季数集数" },
       { tag: "season_num", label: "季号(补零)" },
       { tag: "season_number", label: "季号(无补零)" },
@@ -169,9 +176,24 @@ export function tokenizeTemplate(template: string): TemplateSegment[] {
   return pieces
 }
 
+/**
+ * 把已保存的模板拆成不可编辑的最小胶囊：每个标签一个胶囊、每个字符库字符一个胶囊。
+ * 只接受字符库里的 10 种字符，其它字面字符（例如旧版本手输的中文）会被忽略；
+ * 文件名末尾的 `{ext}` 固定由序列化补上，不进入胶囊列表。
+ */
 export function editableTemplateSegments(template: string, filename: boolean): TemplateSegment[] {
-  const body = filename ? template.replace(/\{ext\}\s*$/, "") : template
-  return normalizeTemplateSegments(tokenizeTemplate(body), true)
+  const body = filename ? template.replace(/\{ext\}/g, "") : template
+  const out: TemplateSegment[] = []
+  for (const seg of tokenizeTemplate(body)) {
+    if (seg.kind === "tag") {
+      out.push({ kind: "tag", tag: seg.tag })
+    } else {
+      for (const ch of Array.from(seg.text)) {
+        if (CHAR_VALUES.has(ch)) out.push({ kind: "text", text: ch })
+      }
+    }
+  }
+  return out
 }
 
 export function serializeTemplateSegments(segments: TemplateSegment[], filename: boolean): string {
@@ -188,19 +210,7 @@ export function normalizeTemplateSegments(
   segments: TemplateSegment[],
   dropEmptyText: boolean,
 ): TemplateSegment[] {
-  const out: TemplateSegment[] = []
-  for (const seg of segments) {
-    if (seg.kind === "text") {
-      if (seg.text === "" && dropEmptyText) continue
-      const last = out[out.length - 1]
-      if (last && last.kind === "text") {
-        out[out.length - 1] = { kind: "text", text: last.text + seg.text }
-        continue
-      }
-    }
-    out.push(seg)
-  }
-  return out
+  return segments.filter(seg => seg.kind === "tag" || seg.text !== "" || !dropEmptyText)
 }
 
 function clampCursor(index: number, length: number): number {
@@ -217,78 +227,23 @@ export function insertTagAt(
   return { segments: next, cursor: pos + 1 }
 }
 
-export function insertTextAt(
+/** 点击字符库添加一个独立的字符胶囊（只允许字符库字符，绝不合并、不可键入修改）。 */
+export function insertCharAt(
   segments: TemplateSegment[],
-  text: string,
+  char: string,
   cursor: number,
 ): { segments: TemplateSegment[]; cursor: number } {
   const pos = clampCursor(cursor, segments.length)
-  if (text === "") return { segments, cursor: pos }
-  const prev = segments[pos - 1]
-  if (prev && prev.kind === "text") {
-    const next = [...segments]
-    next[pos - 1] = { kind: "text", text: prev.text + text }
-    return { segments: next, cursor: pos }
-  }
-  const nextSeg = segments[pos]
-  if (nextSeg && nextSeg.kind === "text") {
-    const next = [...segments]
-    next[pos] = { kind: "text", text: text + nextSeg.text }
-    return { segments: next, cursor: pos + 1 }
-  }
-  return {
-    segments: [...segments.slice(0, pos), { kind: "text", text }, ...segments.slice(pos)],
-    cursor: pos + 1,
-  }
-}
-
-export function updateTextSegmentAt(
-  segments: TemplateSegment[],
-  index: number,
-  value: string,
-): TemplateSegment[] {
-  if (index < 0 || index >= segments.length || segments[index].kind !== "text") return segments
-  return segments.map((seg, i) => (i === index ? { kind: "text", text: value } : seg))
+  if (!CHAR_VALUES.has(char)) return { segments, cursor: pos }
+  const next = [...segments.slice(0, pos), { kind: "text" as const, text: char }, ...segments.slice(pos)]
+  return { segments: next, cursor: pos + 1 }
 }
 
 export function removeTemplateSegmentAt(
   segments: TemplateSegment[],
   index: number,
 ): TemplateSegment[] {
-  return normalizeTemplateSegments(
-    segments.filter((_, i) => i !== index),
-    true,
-  )
-}
-
-export function moveTemplateSegmentAt(
-  segments: TemplateSegment[],
-  fromIndex: number,
-  toIndex: number,
-): TemplateSegment[] {
-  if (
-    fromIndex < 0 ||
-    fromIndex >= segments.length ||
-    toIndex < 0 ||
-    toIndex >= segments.length ||
-    fromIndex === toIndex
-  ) {
-    return segments
-  }
-  const from = segments[fromIndex]
-  const to = segments[toIndex]
-  // Dragging one tag chip onto another swaps their positions in place, keeping
-  // separators anchored where they are so `{a}.{b}` becomes `{b}.{a}`.
-  if (from.kind === "tag" && to.kind === "tag") {
-    const next = [...segments]
-    next[fromIndex] = to
-    next[toIndex] = from
-    return next
-  }
-  const next = [...segments]
-  const [item] = next.splice(fromIndex, 1)
-  next.splice(toIndex, 0, item)
-  return normalizeTemplateSegments(next, true)
+  return segments.filter((_, i) => i !== index)
 }
 
 // ---------------------------------------------------------------------------
@@ -304,6 +259,7 @@ const MOVIE_SAMPLE_TAGS: Record<string, string> = {
   "tmdb-{tmdb_id}": "{tmdb-521777}",
   season: "1",
   "season:02": "01",
+  season_word: "Season",
   season_num: "01",
   season_number: "1",
   season_episode: "S01E01",
@@ -341,20 +297,8 @@ const MOVIE_SAMPLE_TAGS: Record<string, string> = {
   custom: "3Audios",
 }
 
-const SIMULATE_MISSING_TAGS = new Set([
-  "tmdb-{tmdb_id}",
-  "web_source",
-  "resource_effect",
-  "video_effect",
-  "fps",
-  "frame_rate",
-  "resource_team",
-  "release_group",
-])
-
-function previewTagValue(tag: string, kind: TemplateKind, extValue: string, simulateMissing: boolean): string | null {
+function previewTagValue(tag: string, kind: TemplateKind, extValue: string): string | null {
   if (tag === "ext") return extValue
-  if (simulateMissing && SIMULATE_MISSING_TAGS.has(tag)) return ""
   if (Object.prototype.hasOwnProperty.call(MOVIE_SAMPLE_TAGS, tag)) {
     if (kind === "tv") {
       const tvOverrides: Record<string, string> = {
@@ -430,10 +374,9 @@ export function cleanupTemplateSegment(input: string): string {
 export function renderTemplatePreviewSegment(
   template: string,
   kind: TemplateKind,
-  options?: { filename?: boolean; simulateMissing?: boolean },
+  options?: { filename?: boolean },
 ): string {
   const filename = options?.filename ?? false
-  const simulateMissing = options?.simulateMissing ?? false
   const extValue = filename ? ".mkv" : ""
   const bodyTemplate = filename ? template.replace(/\{ext\}/g, "") : template
   let out = ""
@@ -443,7 +386,7 @@ export function renderTemplatePreviewSegment(
       out += seg.text.replace(/[\\/]/g, " ")
       continue
     }
-    const value = previewTagValue(seg.tag, kind, extValue, simulateMissing)
+    const value = previewTagValue(seg.tag, kind, extValue)
     if (value === null) {
       out += `{${seg.tag}}`
     } else if (value.trim() === "") {

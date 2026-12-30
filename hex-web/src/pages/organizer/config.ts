@@ -15,6 +15,15 @@ function templateText(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() !== "" ? value : fallback
 }
 
+/** 旧版默认 `Season {season_num}` 升级成 `{season_word} {season_num}`，让「Season」显示为标签胶囊。 */
+function seasonFolderTemplate(value: unknown): string {
+  const trimmed = typeof value === "string" ? value.trim() : ""
+  if (trimmed === "Season {season_num}" || trimmed === "Season {season}") {
+    return trimmed.replace(/^Season/, "{season_word}")
+  }
+  return templateText(value, DEFAULT_TASK_TEMPLATES.tv_season_folder_template)
+}
+
 export function normalizeOrganizerConfig(data: unknown): OrganizerConfig {
   const raw = isRecord(data) ? data : {}
   const organizer = isRecord(raw.organizer) ? raw.organizer : {}
@@ -48,7 +57,7 @@ export function normalizeOrganizerConfig(data: unknown): OrganizerConfig {
           movie_folder_template: templateText(task.movie_folder_template, DEFAULT_TASK_TEMPLATES.movie_folder_template),
           movie_template: templateText(task.movie_template, DEFAULT_TASK_TEMPLATES.movie_template),
           tv_folder_template: templateText(task.tv_folder_template, DEFAULT_TASK_TEMPLATES.tv_folder_template),
-          tv_season_folder_template: templateText(task.tv_season_folder_template, DEFAULT_TASK_TEMPLATES.tv_season_folder_template),
+          tv_season_folder_template: seasonFolderTemplate(task.tv_season_folder_template),
           tv_template: templateText(task.tv_template, DEFAULT_TASK_TEMPLATES.tv_template),
         }
       }),

@@ -1298,7 +1298,7 @@ pub struct OrganizerTaskConfig {
     /// TV show folder template used when `naming_mode == "template"` (empty = built-in default).
     #[serde(default)]
     pub tv_folder_template: String,
-    /// TV season folder template (`Season {season_num}` or `Season {season_number}`).
+    /// TV season folder template (`{season_word} {season_num}` or `Season {season_number}`).
     #[serde(default)]
     pub tv_season_folder_template: String,
     /// TV episode filename template (with optional `{ext}`) used in template mode.

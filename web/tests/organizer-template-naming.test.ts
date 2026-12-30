@@ -4,6 +4,7 @@ import {
   DEFAULT_TASK_TEMPLATES,
   cleanupTemplateSegment,
   editableTemplateSegments,
+  insertCharAt,
   insertTagAt,
   renderTemplatePreviewSegment,
   serializeTemplateSegments,
@@ -11,7 +12,7 @@ import {
 } from "@/pages/organizer/templateNaming";
 
 describe("organizer template naming", () => {
-  it("exposes character library and kind-specific tag groups", () => {
+  it("exposes character library and kind-specific tag groups including Season label", () => {
     expect(CHAR_LIBRARY.map(item => item.value)).toEqual([
       " ",
       ".",
@@ -25,7 +26,9 @@ describe("organizer template naming", () => {
       "}",
     ]);
     expect(templateTagGroups("movie").some(group => group.key === "episode")).toBe(false);
-    expect(templateTagGroups("tv").some(group => group.key === "episode")).toBe(true);
+    const tvEpisode = templateTagGroups("tv").find(group => group.key === "episode");
+    expect(tvEpisode).toBeTruthy();
+    expect(tvEpisode?.fields.some(item => item.tag === "season_word" && item.label === "Season")).toBe(true);
   });
 
   it("round-trips default templates through chip segments", () => {
@@ -36,7 +39,7 @@ describe("organizer template naming", () => {
     expect(file.some(seg => seg.kind === "tag" && seg.tag === "ext")).toBe(false);
   });
 
-  it("previews CC-style movie and tv names", () => {
+  it("previews CC-style movie and tv names with tag-based Season folder", () => {
     expect(renderTemplatePreviewSegment(DEFAULT_TASK_TEMPLATES.movie_folder_template, "movie")).toBe(
       "流浪地球 (2019) {tmdb-521777}",
     );
@@ -48,10 +51,9 @@ describe("organizer template naming", () => {
     );
   });
 
-  it("keeps missing-field previews free of double dots and dangling separators", () => {
-    const preview = renderTemplatePreviewSegment(DEFAULT_TASK_TEMPLATES.movie_template, "movie", {
+  it("cleans missing fields silently without any simulate toggle", () => {
+    const preview = renderTemplatePreviewSegment("{en_title}.{episode_end}.{year}-{resource_team}{ext}", "movie", {
       filename: true,
-      simulateMissing: true,
     });
     expect(preview).not.toContain("..");
     expect(preview.endsWith(".ext")).toBe(true);
@@ -61,9 +63,12 @@ describe("organizer template naming", () => {
     expect(cleanupTemplateSegment("Title.1996..BluRay")).toBe("Title.1996.BluRay");
   });
 
-  it("inserts tags at the cursor position", () => {
+  it("inserts only palette tags and characters as independent non-editable chips", () => {
     const segs = editableTemplateSegments("{title}.{year}", false);
     const inserted = insertTagAt(segs, "resolution", 1);
     expect(serializeTemplateSegments(inserted.segments, false)).toBe("{title}{resolution}.{year}");
+    const dot = insertCharAt(segs, ".", 1);
+    expect(dot.segments.filter(seg => seg.kind === "text")).toHaveLength(2);
+    expect(insertCharAt(segs, "中", 1).segments).toBe(segs);
   });
 });
