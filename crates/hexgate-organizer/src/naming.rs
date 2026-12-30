@@ -670,6 +670,41 @@ fn pop_trailing_delimiters(out: &mut String) {
     }
 }
 
+fn is_latin_script_title(s: &str) -> bool {
+    let letters: Vec<char> = s.chars().filter(|c| c.is_alphabetic()).collect();
+    !letters.is_empty()
+        && letters.iter().any(|c| c.is_ascii_alphabetic())
+        && letters
+            .iter()
+            .all(|c| c.is_ascii_alphabetic() || ('\u{00C0}'..='\u{024F}').contains(c))
+}
+
+/// Resolve `{en_title}` (英文片名): prefer TMDB's Latin-script original_title (true English titles),
+/// fall back to source filename title / alternate title when TMDB original title is Chinese, Korean,
+/// Japanese etc., and finally fall back to the display title so the tag never silently vanishes.
+fn resolve_en_title_tag(
+    parsed: &ParsedMedia,
+    tmdb: Option<&TmdbMatch>,
+    display_title: &str,
+    orig_title: &str,
+) -> String {
+    if let Some(ot) = tmdb.map(|t| t.original_title.trim()).filter(|s| is_latin_script_title(s)) {
+        return ot.to_owned();
+    }
+    let parsed_t = parsed.title.trim();
+    if is_latin_script_title(parsed_t) {
+        return parsed_t.to_owned();
+    }
+    let alt = parsed.alternate_title.trim();
+    if is_latin_script_title(alt) {
+        return alt.to_owned();
+    }
+    if is_latin_script_title(orig_title) {
+        return orig_title.trim().to_owned();
+    }
+    display_title.to_owned()
+}
+
 /// Resolve a single tag value. `None` means unknown tag (kept literally so typos stay visible);
 /// `Some("")` means a known tag with no value (its adjacent delimiters are elided).
 fn resolve_template_tag(
@@ -722,7 +757,8 @@ fn resolve_template_tag(
 
     let value = match tag {
         "title" => sanitize_filename(title),
-        "en_title" | "original_title" => sanitize_filename(orig_title),
+        "en_title" => sanitize_filename(&resolve_en_title_tag(parsed, tmdb, title, orig_title)),
+        "original_title" => sanitize_filename(orig_title),
         "year" => year,
         "tmdb_id" => tmdb
             .map(|t| t.tmdb_id)
@@ -1618,5 +1654,57 @@ mod tests {
         .expect("fields plan");
         assert!(plan.target_name.contains(" - "), "got {}", plan.target_name);
         assert!(plan.target_name.ends_with(".mkv"));
+    }
+
+    #[test]
+    fn en_title_falls_back_to_latin_filename_when_original_title_not_latin() {
+        let mut p = ParsedMedia {
+            title: "Agent Kim Reactivated".into(),
+            ..Default::default()
+        };
+        let tm_kr = TmdbMatch {
+            tmdb_id: 296206,
+            title: "金特务：本色回归".into(),
+            original_title: "김부장".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            render_task_template_text("{en_title}", &p, Some(&tm_kr), ".mkv", false),
+            "Agent Kim Reactivated"
+        );
+        assert_eq!(
+            render_task_template_text("{original_title}", &p, Some(&tm_kr), ".mkv", false),
+            "김부장"
+        );
+
+        p.title = "Dear You".into();
+        let tm_zh = TmdbMatch {
+            tmdb_id: 1671548,
+            title: "给阿嬷的情书".into(),
+            original_title: "给阿嬷的情书".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            render_task_template_text("{en_title}", &p, Some(&tm_zh), ".mkv", false),
+            "Dear You"
+        );
+
+        // Latin TMDB original_title still wins when present.
+        let tm_latin = TmdbMatch {
+            original_title: "The Wandering Earth".into(),
+            ..tm_zh.clone()
+        };
+        assert_eq!(
+            render_task_template_text("{en_title}", &p, Some(&tm_latin), ".mkv", false),
+            "The Wandering Earth"
+        );
+
+        // Non-Latin fallback chain ends at display title rather than dropping the segment.
+        p.title = "给阿嬷的情书".into();
+        p.alternate_title = String::new();
+        assert_eq!(
+            render_task_template_text("{en_title}", &p, Some(&tm_zh), ".mkv", false),
+            "给阿嬷的情书"
+        );
     }
 }
