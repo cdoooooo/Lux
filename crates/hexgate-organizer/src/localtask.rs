@@ -816,6 +816,7 @@ impl LocalOrganizer {
                 "movie",
                 source_file_name,
                 &default_dest_path,
+                false,
                 self.naming_resolver.as_deref(),
             )
             .await
@@ -1299,6 +1300,7 @@ impl LocalOrganizer {
                     "tv",
                     source_file_name,
                     &default_dest_path,
+                    archive_extra,
                     self.naming_resolver.as_deref(),
                 )
                 .await
@@ -1802,6 +1804,7 @@ impl LocalOrganizer {
             &media_type,
             source_file_name,
             &dest_path,
+            false,
             self.naming_resolver.as_deref(),
         )
         .await?;
