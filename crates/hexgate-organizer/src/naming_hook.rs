@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hexgate_core::{normalize_cloud_path, HexError, OrganizerTaskConfig, Result};
+use hexgate_core::{normalize_cloud_path, HexError, OrganizerConfig, OrganizerTaskConfig, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::naming::TargetPathPlan;
@@ -311,6 +311,48 @@ pub async fn apply_organizer_naming_cloud(
     })
 }
 
+/// Applies the global naming plugin binding (from `OrganizerConfig::extra`) to a host
+/// default target path computed without a task context. Unbound configs return
+/// `default_plan` unchanged and perform zero plugin RPC.
+#[allow(clippy::too_many_arguments)]
+pub async fn apply_organizer_naming_global_cloud(
+    cfg: &OrganizerConfig,
+    parsed: &ParsedMedia,
+    tmdb: Option<&TmdbMatch>,
+    media_type: &str,
+    source_file_name: &str,
+    default_plan: TargetPathPlan,
+    dest_root: &str,
+    resolver: Option<&dyn OrganizerNamingResolver>,
+) -> Result<TargetPathPlan> {
+    if resolver.is_none()
+        || cfg
+            .extra
+            .get(ORGANIZER_NAMING_PLUGIN_KEY)
+            .and_then(|v| v.as_str())
+            .is_none()
+    {
+        return Ok(default_plan);
+    }
+    let task = OrganizerTaskConfig {
+        name: "global-default".to_owned(),
+        movie_dest_path: dest_root.to_owned(),
+        tv_dest_path: dest_root.to_owned(),
+        extra: cfg.extra.clone(),
+        ..Default::default()
+    };
+    apply_organizer_naming_cloud(
+        &task,
+        parsed,
+        tmdb,
+        media_type,
+        source_file_name,
+        default_plan,
+        resolver,
+    )
+    .await
+}
+
 /// Convenience wrapper for callers that compute `(target_dir, file_name)` directly
 /// (e.g. direct target planning).
 #[allow(clippy::too_many_arguments)]
@@ -354,6 +396,7 @@ pub async fn apply_organizer_naming_local(
     media_type: &str,
     source_file_name: &str,
     default_dest: &Path,
+    default_is_extra: bool,
     resolver: Option<&dyn OrganizerNamingResolver>,
 ) -> Result<PathBuf> {
     let Some(resolver) = resolver else {
@@ -380,7 +423,7 @@ pub async fn apply_organizer_naming_local(
         target_dir: default_dir.to_string_lossy().into_owned(),
         file_name: default_file_name,
         category: String::new(),
-        is_extra: false,
+        is_extra: default_is_extra,
     };
 
     let req = build_request(
@@ -639,6 +682,7 @@ mod tests {
             "tv",
             "Show.S01E01.1080p.mkv",
             &default_dest,
+            false,
             Some(&resolver),
         )
         .await
@@ -662,6 +706,7 @@ mod tests {
                 "tv",
                 "Show.S01E01.1080p.mkv",
                 &default_dest,
+                false,
                 Some(&bad),
             )
             .await

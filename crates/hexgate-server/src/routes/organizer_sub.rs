@@ -2642,7 +2642,7 @@ async fn reorganize_record_inner(
             .and_then(|p| StdPath::new(p).parent())
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
-            OrganizerTaskConfig {
+            let mut fallback = OrganizerTaskConfig {
                 name: if orig.task_name.trim().is_empty() {
                     "local".into()
                 } else {
@@ -2661,7 +2661,17 @@ async fn reorganize_record_inner(
                     fallback_parent
                 },
                 ..Default::default()
+            };
+            for key in [
+                hexgate_organizer::naming_hook::ORGANIZER_NAMING_PLUGIN_KEY,
+                hexgate_organizer::naming_hook::ORGANIZER_NAMING_INSTANCE_KEY,
+                hexgate_organizer::naming_hook::ORGANIZER_NAMING_OPTIONS_KEY,
+            ] {
+                if let Some(v) = cfg.organizer.extra.get(key) {
+                    fallback.extra.insert(key.to_owned(), v.clone());
+                }
             }
+            fallback
         });
         let local_org = build_local_organizer(state);
         match local_org

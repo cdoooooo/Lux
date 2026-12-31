@@ -31,9 +31,11 @@ use crate::media_context::{MediaHint, MEDIA_ERROR_IDENTITY, MEDIA_ERROR_SNAPSHOT
 use crate::naming::{
     category_dest_path, format_episode_filename_with_fields, format_extra_filename_with_fields,
     format_movie_filename_with_fields, movie_base_name, normalize_default_tv_template,
-    render_target_path, resolve_task_target_path, season_dir_name,
+    render_target_path, resolve_task_target_path, season_dir_name, TargetPathPlan,
 };
-use crate::naming_hook::{apply_organizer_naming_cloud, OrganizerNamingResolver};
+use crate::naming_hook::{
+    apply_organizer_naming_cloud, apply_organizer_naming_global_cloud, OrganizerNamingResolver,
+};
 use crate::parser::{
     contains_cjk, has_explicit_season_marker, is_extra_or_sample_video, is_generic_container_dir,
     is_hard_sample_or_trailer, is_video_file, parse_media_filename, parse_media_with_context,
@@ -1169,15 +1171,37 @@ impl OrganizerEngine {
                         }
                     }
                 } else {
-                    self.compute_default_target_path(
-                        &sf.media_type,
-                        &sf.parsed,
-                        tmdb_match.as_ref(),
-                        &sf.file.name,
-                        movie_policy,
-                        tv_policy,
-                        archive_extra,
-                    )
+                    match self
+                        .compute_default_target_path_hooked(
+                            &sf.media_type,
+                            &sf.parsed,
+                            tmdb_match.as_ref(),
+                            &sf.file.name,
+                            movie_policy,
+                            tv_policy,
+                            archive_extra,
+                        )
+                        .await
+                    {
+                        Ok(t) => t,
+                        Err(e) => {
+                            let msg = e.to_string();
+                            report.errors.push(msg.clone());
+                            report.failed += 1;
+                            if !dry_run && sf.episode_plan_id > 0 {
+                                mark_episode_plan_status(
+                                    &self.store,
+                                    &ep_plan_index,
+                                    sf.episode_plan_id,
+                                    "failed",
+                                    "",
+                                    &msg,
+                                )
+                                .await;
+                            }
+                            continue;
+                        }
+                    }
                 };
 
             // Determine single-work whole-directory MoveRoot eligibility for movies
@@ -2643,6 +2667,66 @@ impl OrganizerEngine {
         (target_path, target_dir, target_name)
     }
 
+    fn default_naming_dest_root(&self, media_type: &str, parsed: &ParsedMedia) -> String {
+        if media_type == "tv" {
+            if parsed.kind == Some(MediaKind::Anime) && !self.cfg.anime_target_dir.is_empty() {
+                self.cfg.anime_target_dir.clone()
+            } else if !self.cfg.tv_target_dir.is_empty() {
+                self.cfg.tv_target_dir.clone()
+            } else if parsed.kind == Some(MediaKind::Anime) {
+                "/Media/Anime".to_owned()
+            } else {
+                "/Media/TV".to_owned()
+            }
+        } else if self.cfg.movie_target_dir.is_empty() {
+            "/Media/Movies".to_owned()
+        } else {
+            self.cfg.movie_target_dir.clone()
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn compute_default_target_path_hooked(
+        &self,
+        media_type: &str,
+        parsed: &ParsedMedia,
+        tmdb: Option<&TmdbMatch>,
+        file_name: &str,
+        movie_policy: &CategoryPolicyConfig,
+        tv_policy: &CategoryPolicyConfig,
+        archive_extra: bool,
+    ) -> Result<(String, String, String)> {
+        let (target_path, target_dir, target_name) = self.compute_default_target_path(
+            media_type,
+            parsed,
+            tmdb,
+            file_name,
+            movie_policy,
+            tv_policy,
+            archive_extra,
+        );
+        let default_plan = TargetPathPlan {
+            category: String::new(),
+            target_dir,
+            target_name,
+            target_path,
+            is_extra: archive_extra && media_type == "tv",
+        };
+        let dest_root = self.default_naming_dest_root(media_type, parsed);
+        let plan = apply_organizer_naming_global_cloud(
+            &self.cfg,
+            parsed,
+            tmdb,
+            media_type,
+            file_name,
+            default_plan,
+            &dest_root,
+            self.naming_resolver.as_deref(),
+        )
+        .await?;
+        Ok((plan.target_path, plan.target_dir, plan.target_name))
+    }
+
     /// Persist a manual TMDB match correction so future runs remember the human override.
     pub async fn save_manual_correction(
         &self,
@@ -2741,7 +2825,39 @@ impl OrganizerEngine {
                 media_type: media_type.to_owned(),
                 ..Default::default()
             };
-            row.target_path = render_target_path(base_dir, template, &parsed, Some(&tmdb_hint));
+            let default_path = render_target_path(base_dir, template, &parsed, Some(&tmdb_hint));
+            let default_dir = Path::new(&default_path)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "/".to_owned());
+            let default_name = Path::new(&default_path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| row.file_path.clone());
+            let source_file_name = Path::new(&row.file_path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| row.file_path.clone());
+            let default_plan = TargetPathPlan {
+                category: String::new(),
+                target_dir: default_dir,
+                target_name: default_name,
+                target_path: default_path,
+                is_extra: false,
+            };
+            let plan = apply_organizer_naming_global_cloud(
+                &self.cfg,
+                &parsed,
+                Some(&tmdb_hint),
+                media_type,
+                &source_file_name,
+                default_plan,
+                base_dir,
+                self.naming_resolver.as_deref(),
+            )
+            .await?;
+            row.target_path = plan.target_path;
             let id = self.store.upsert_episode_plan(&row).await?;
             row.id = id;
             plans.push(row);
@@ -2901,7 +3017,7 @@ impl OrganizerEngine {
             .await?;
             (plan.target_path, plan.target_dir, plan.target_name)
         } else {
-            self.compute_default_target_path(
+            self.compute_default_target_path_hooked(
                 &media_type,
                 &parsed,
                 Some(&tmdb_match),
@@ -2910,6 +3026,7 @@ impl OrganizerEngine {
                 tv_policy,
                 false,
             )
+            .await?
         };
 
         // 1. Remote file resolution (path + remote_file_id / pick_code DB cache) & SHA1/size/ID verification

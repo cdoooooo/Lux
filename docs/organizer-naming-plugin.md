@@ -91,12 +91,24 @@ Content-Type: application/json
 
 ## 5. 覆盖的宿主执行路径
 
-凡是携带 `OrganizerTaskConfig` 的目标路径计算入口均已接入 `OrganizerNamingResolver`：
+所有调用内置重命名模板的宿主执行路径均已接入 `OrganizerNamingResolver`，分为任务级绑定与全局绑定两类。
+
+**任务级绑定（`OrganizerTaskConfig.extra`）**
 
 1. 云端扫描整理执行（`engine.rs` 扫描循环中 `resolve_task_target_path` 之后）。
 2. 云端记录手动重新整理（`engine.rs` `reorganize_record_with_request` 的 `task_config` 分支）。
-3. 本地整理执行（`localtask.rs` `run_task` 电影与剧集分支）。
+3. 本地整理执行（`localtask.rs` `run_task` 电影与剧集分支，extras 分支会把 `default_is_extra` 传给插件）。
 4. 本地记录手动重新整理（`localtask.rs` `reorganize_local_record`）。
 5. 直传目标规划（`direct_plan.rs` `plan_direct_targets` 的电影与剧集分支，预览与执行共用同一规划函数，保证预览与实际落盘一致）。
+
+**无任务上下文路径（全局绑定 `OrganizerConfig.extra`）**
+
+当云端整理/手动重整记录没有关联整理任务（`task_config = None`）、或调用旧版剧集计划预览接口时，宿主会读取整理器配置段 `organizer` 的扁平 `extra` 中同名键 `organizer_naming_plugin` / `organizer_naming_instance` / `organizer_naming_options`，并用合成任务调用同一套插件 RPC：
+
+6. 无任务默认目标路径 `engine.rs::compute_default_target_path`（经 `compute_default_target_path_hooked` 包装，覆盖未匹配任务的云端整理与 `reorganize_record` 旧包装器）。
+7. 旧版剧集计划预览 `engine.rs::preview_episode_plan`（`/api/organizer/plans/preview` 返回 `target_path` 的分支）。
+8. 本地孤儿记录手动重整（记录对应任务已被删除时，fallback 任务继承全局绑定键）。
+
+未配置全局绑定时，以上路径与上游行为完全一致且 0 次插件 RPC。`format_go_media_target` 只是对外导出的纯同步旧辅助函数（仓库内无调用方），不属于执行路径，保持原样。
 
 宿主注入点：`AppState` 相关 builder（`organizer_sub.rs` 的 `build_organizer_engine` / `build_local_organizer`、`scheduler.rs` 定时/管道任务、`state.rs` 内存扫描、`files_storage.rs` / `p115_strm.rs` 文件管理器与 STRM 手动整理）均注入了基于 `PluginHostManager` 的实现。插件业务代码（例如标签渲染、分隔符清洗、模板编辑器 UI 静态资源）可以 100% 放在独立的插件包中。
