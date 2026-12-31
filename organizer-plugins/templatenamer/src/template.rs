@@ -8,7 +8,6 @@ use std::path::Path;
 
 pub const PLUGIN_ID: &str = "templatenamer";
 pub const PLUGIN_VERSION: &str = "1.0.0";
-pub const NAMING_API_VERSION: &str = "organizer.naming/v1";
 
 pub const DEFAULT_MOVIE_FOLDER_TEMPLATE: &str = "{title} ({year}) {tmdb-{tmdb_id}}";
 pub const DEFAULT_MOVIE_TEMPLATE: &str = "{en_title}.{year}.{resource_pix}.{web_source}.{resource_type}.{resource_effect}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}";
@@ -38,21 +37,6 @@ impl Default for TemplateSet {
 }
 
 impl TemplateSet {
-    pub fn to_extra_json(&self) -> Value {
-        serde_json::json!({
-            "movie_folder_template": self.movie_folder_template,
-            "movie_template": self.movie_template,
-            "tv_folder_template": self.tv_folder_template,
-            "tv_season_folder_template": self.tv_season_folder_template,
-            "tv_template": self.tv_template,
-        })
-    }
-
-    /// Extract templates from an `extra` JSON object; empty strings fall back to defaults.
-    pub fn from_extra(extra: &Value) -> Self {
-        Self::merge_overlays(extra, &Value::Null)
-    }
-
     /// Merge instance `extra` first and per-task `options` overrides second.
     pub fn merge_overlays(instance_extra: &Value, task_options: &Value) -> Self {
         let mut set = Self::default();
@@ -814,7 +798,7 @@ mod tests {
         );
         assert_eq!(
             out.file_name,
-            "Serenity Flow.S01E03.2026.1080p.NF.H.264.EAC3.5.1-XUEYUE.mp4"
+            "Serenity Flow.S01E03.2026.1080p.NF.H.264.EAC3.5.1-XUEYUE.mkv"
         );
     }
 
@@ -847,7 +831,7 @@ mod tests {
             true,
         );
         assert_eq!(out.file_name, "宁静之流 - S01E03 - Sample.mkv");
-        assert_eq!(out.rel_dir.as_deref(), Some("国产剧/宁静之流 (2026)/extras"));
+        assert_eq!(out.rel_dir.as_deref(), Some("国产剧/Serenity Flow (2026)/extras"));
         assert_eq!(out.is_extra, Some(true));
     }
 

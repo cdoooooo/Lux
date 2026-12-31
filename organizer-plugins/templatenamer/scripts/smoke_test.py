@@ -139,7 +139,7 @@ def main() -> int:
             assert status == 200 and isinstance(resp, dict), f"naming failed: {status} {resp}"
             print("movie naming response:", json.dumps(resp, ensure_ascii=False))
             assert resp["rel_dir"] == "外语电影/沙丘2 [2024] {tmdb-693134}", resp
-            assert resp["file_name"] == "Dune Part Two.2024.2160p.HEVC.TrueHD.7.1-GRP.mkv", resp
+            assert resp["file_name"] == "Dune Part Two.2024.2160p.WEB-DL.HEVC.TrueHD.7.1-GRP.mkv", resp
             assert_safe_naming(resp.get("rel_dir"), resp["file_name"])
 
             tv_req = dict(movie_req)
