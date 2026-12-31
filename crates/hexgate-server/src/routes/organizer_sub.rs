@@ -3280,7 +3280,7 @@ async fn build_direct_plan_inner(
         pre_resolved_match: None,
     };
     let tmdb_opt = state.shared_tmdb_client();
-    let naming_resolver = crate::organizer_naming::resolver_for_state(&state);
+    let naming_resolver = crate::organizer_naming::resolver_for_state(state);
     plan_direct_targets(
         &input,
         tmdb_opt.as_deref(),
