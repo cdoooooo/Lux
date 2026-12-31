@@ -4082,6 +4082,35 @@ fn parse_hdr_formats(lower: &str) -> Vec<String> {
     unique_strings(formats)
 }
 
+/// Match an audio codec tag even when channel digits are attached (`AAC2.0`, `DTS5.1`, `EAC35.1`).
+/// Unlike `contains_word_lower`, digits after the codec are accepted as channel layout; ASCII
+/// letters after it are still rejected (`dd` in `ddp`), and the left boundary stays a delimiter.
+fn contains_audio_codec_token(lower: &str, codec: &str) -> bool {
+    if codec.is_empty() || lower.len() < codec.len() {
+        return false;
+    }
+    let mut offset = 0;
+    while offset <= lower.len() - codec.len() {
+        let Some(idx) = lower[offset..].find(codec) else {
+            return false;
+        };
+        let start = offset + idx;
+        let end = start + codec.len();
+        let left_ok =
+            start == 0 || lower[..start].chars().next_back().is_some_and(is_word_delimiter);
+        let right_ok = end == lower.len()
+            || lower[end..]
+                .chars()
+                .next()
+                .is_some_and(|c| !c.is_ascii_alphabetic());
+        if left_ok && right_ok {
+            return true;
+        }
+        offset = start + lower[start..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
 fn parse_audio_codecs(lower: &str) -> Vec<String> {
     let mut codecs = Vec::new();
     let has_atmos = contains_word_lower(lower, "atmos") || lower.contains("全景声");
@@ -4098,13 +4127,10 @@ fn parse_audio_codecs(lower: &str) -> Vec<String> {
             || lower.contains("dts.hd"));
     let has_truehd = contains_word_lower(lower, "truehd");
     let has_truehd_atmos = has_truehd && has_atmos;
-    let has_ddp = contains_word_lower(lower, "ddp")
-        || lower.contains("ddp2")
-        || lower.contains("ddp5")
-        || lower.contains("ddp7")
-        || lower.contains("dd+");
-    let has_eac3 =
-        contains_word_lower(lower, "eac3") || lower.contains("e ac3") || lower.contains("e-ac3");
+    let has_ddp = contains_audio_codec_token(lower, "ddp") || lower.contains("dd+");
+    let has_eac3 = contains_audio_codec_token(lower, "eac3")
+        || lower.contains("e ac3")
+        || lower.contains("e-ac3");
     let has_ddp_atmos = (has_ddp || has_eac3) && has_atmos;
 
     if has_dtsx {
@@ -4115,7 +4141,7 @@ fn parse_audio_codecs(lower: &str) -> Vec<String> {
     }
     if has_dtshd {
         codecs.push("DTS-HD MA".to_owned());
-    } else if !has_dtsx && contains_word_lower(lower, "dts") {
+    } else if !has_dtsx && contains_audio_codec_token(lower, "dts") {
         codecs.push("DTS".to_owned());
     }
     if has_truehd && !has_truehd_atmos {
@@ -4126,12 +4152,7 @@ fn parse_audio_codecs(lower: &str) -> Vec<String> {
     }
     if !has_ddp_atmos && has_ddp {
         codecs.push("DDP".to_owned());
-    } else if !has_ddp
-        && (contains_word_lower(lower, "dd")
-            || lower.contains("dd2")
-            || lower.contains("dd5")
-            || lower.contains("dd7"))
-    {
+    } else if !has_ddp && contains_audio_codec_token(lower, "dd") {
         codecs.push("DD".to_owned());
     }
     if !has_ddp_atmos && !has_ddp && has_eac3 {
@@ -4140,10 +4161,10 @@ fn parse_audio_codecs(lower: &str) -> Vec<String> {
     if contains_word_lower(lower, "flac") {
         codecs.push("FLAC".to_owned());
     }
-    if contains_word_lower(lower, "aac") {
+    if contains_audio_codec_token(lower, "aac") {
         codecs.push("AAC".to_owned());
     }
-    if contains_word_lower(lower, "ac3") && !has_eac3 {
+    if contains_audio_codec_token(lower, "ac3") && !has_eac3 {
         codecs.push("AC3".to_owned());
     }
     if contains_word_lower(lower, "opus") {
@@ -4875,5 +4896,27 @@ mod tests {
         p_trailing.episode = None;
         apply_trailing_tv_episode(&mut p_trailing, "庆余年 05.MP4");
         assert_eq!(p_trailing.episode, Some(5));
+    }
+
+    #[test]
+    fn audio_codec_attached_channel_digits_are_detected() {
+        let aac = parse_media_filename(
+            "Agent Kim Reactivated.S01E01.2026.1080p.Netflix.WEB-DL.H264.8bit.24fps.AAC2.0-CMCTV.mkv",
+        );
+        assert_eq!(aac.audio_codec, "AAC");
+        assert_eq!(aac.audio_channels, "2.0");
+        assert_eq!(aac.release_group, "CMCTV");
+        assert_eq!(aac.title, "Agent Kim Reactivated");
+
+        let dts = parse_media_filename(
+            "The Open Door.2025.2160p.WEB-DL.H265.10bit.HQ.24fps.DTS5.1-HHWEB.mkv",
+        );
+        assert_eq!(dts.audio_codec, "DTS");
+        assert_eq!(dts.audio_channels, "5.1");
+
+        let eac3 = parse_media_filename("Movie.2024.1080p.WEB-DL.EAC35.1-GRP.mkv");
+        assert!(eac3.audio_codecs.iter().any(|c| c == "E-AC3"));
+        assert!(!eac3.audio_codecs.iter().any(|c| c == "AC3"));
+        assert!(!eac3.audio_codecs.iter().any(|c| c == "DD"));
     }
 }
