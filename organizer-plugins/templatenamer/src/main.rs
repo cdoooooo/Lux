@@ -350,7 +350,6 @@ async fn instance_action(
 }
 
 async fn global_action(
-    State(state): State<Arc<AppState>>,
     Path(action): Path<String>,
     axum::Json(body): axum::Json<Value>,
 ) -> Response {
@@ -363,7 +362,6 @@ async fn global_action(
         }))
         .into_response(),
         _ => {
-            let _ = state;
             (
                 StatusCode::NOT_FOUND,
                 axum::Json(json!({ "ok": false, "error": format!("unknown action: {action}") })),
