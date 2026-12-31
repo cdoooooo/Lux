@@ -1,0 +1,47 @@
+name: templatenamer plugin verify
+
+on:
+  push:
+    branches:
+      - ci/templatenamer-verify
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tn-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plugin-build-test-package:
+    name: unit tests + clippy + release build + UDS smoke + zip artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: organizer-plugins/templatenamer
+      - name: Plugin unit tests
+        working-directory: organizer-plugins/templatenamer
+        run: "cargo test -- --nocapture"
+      - name: Plugin clippy (-D warnings)
+        working-directory: organizer-plugins/templatenamer
+        run: "cargo clippy --all-targets -- -D warnings"
+      - name: Release build + package zip
+        run: bash organizer-plugins/templatenamer/scripts/build-package.sh
+      - name: Live UDS smoke test
+        run: python3 organizer-plugins/templatenamer/scripts/smoke_test.py
+      - name: Upload plugin zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: templatenamer-linux-x86_64
+          path: organizer-plugins/templatenamer/dist/templatenamer-*.zip
+          if-no-files-found: error
+          retention-days: 30
