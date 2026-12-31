@@ -278,7 +278,9 @@ fn handle_preview_action(extra: &Value, params: &Value) -> Value {
         let kind = if custom.get("media_type").and_then(Value::as_str) == Some("tv") { "tv" } else { "movie" };
         let (base_parsed, base_tmdb, def_src, def_rel) = sample_inputs(kind);
         let mut parsed = base_parsed;
-        if let Some(src_name) = custom.get("source_file_name").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        if let Some(src_name) = custom.get("source_file_name").and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+            && let Some(obj) = parsed.as_object_mut()
+        {
             let cleaned = src_name.trim().to_owned();
             let title_guess = cleaned
                 .rsplit_once('.')
@@ -288,17 +290,14 @@ fn handle_preview_action(extra: &Value, params: &Value) -> Value {
                 .next()
                 .unwrap_or("Sample")
                 .replace(['_', '.'], " ");
-            if let Some(obj) = parsed.as_object_mut() {
-                obj.insert("raw_name".to_owned(), Value::String(cleaned.clone()));
-                obj.insert("title".to_owned(), Value::String(title_guess));
-                obj.insert("en_title".to_owned(), Value::String(String::new()));
-            }
+            obj.insert("raw_name".to_owned(), Value::String(cleaned));
+            obj.insert("title".to_owned(), Value::String(title_guess));
         }
-        if let Some(over) = custom.get("parsed").and_then(Value::as_object) {
-            if let Some(obj) = parsed.as_object_mut() {
-                for (k, v) in over {
-                    obj.insert(k.clone(), v.clone());
-                }
+        if let Some(over) = custom.get("parsed").and_then(Value::as_object)
+            && let Some(obj) = parsed.as_object_mut()
+        {
+            for (k, v) in over {
+                obj.insert(k.clone(), v.clone());
             }
         }
         let is_tv = kind == "tv";
@@ -382,7 +381,7 @@ async fn shutdown_notice() -> impl IntoResponse {
     axum::Json(json!({ "ok": true }))
 }
 
-fn html_response() -> Response {
+async fn html_response() -> Response {
     let mut resp = Response::new(Body::from(include_str!("ui.html")));
     let headers = resp.headers_mut();
     headers.insert(
@@ -466,10 +465,10 @@ async fn main() {
     #[cfg(unix)]
     {
         let socket = args.socket.clone().unwrap_or_else(|| PathBuf::from("templatenamer.sock"));
-        if let Some(parent) = FsPath::new(&socket).parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = std::fs::create_dir_all(parent);
-            }
+        if let Some(parent) = FsPath::new(&socket).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
         }
         if FsPath::new(&socket).exists() {
             let _ = std::fs::remove_file(&socket);

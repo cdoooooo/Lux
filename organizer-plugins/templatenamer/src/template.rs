@@ -71,7 +71,7 @@ impl TemplateSet {
                     if let Some(val) = obj.get(*key).and_then(Value::as_str).map(str::trim)
                         && !val.is_empty()
                     {
-                        match *field {
+                        match field {
                             "movie_folder_template" => set.movie_folder_template = val.to_owned(),
                             "movie_template" => set.movie_template = val.to_owned(),
                             "tv_folder_template" => set.tv_folder_template = val.to_owned(),
@@ -611,6 +611,7 @@ fn category_prefix_segments(default_rel_dir: &str, is_tv: bool, is_extra: bool) 
     segs[..keep].iter().map(|s| (*s).to_owned()).collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn compute_naming(
     templates: &TemplateSet,
     parsed: &Value,
