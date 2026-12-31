@@ -18,7 +18,6 @@ use hexgate_organizer::naming_hook::{
     OrganizerNamingResolver, OrganizerNamingResponse,
 };
 
-use crate::routes::plugins::build_remote_instance_config_json;
 use crate::state::AppState;
 
 struct PluginOrganizerNamingResolver {
@@ -53,8 +52,9 @@ impl OrganizerNamingResolver for PluginOrganizerNamingResolver {
                     binding.instance_id, plugin_id
                 ))
             })?;
-        let cfg_json =
-            build_remote_instance_config_json(&self.state, &instance, &instance.id, &plugin_id);
+        let cfg_json = self
+            .state
+            .build_remote_plugin_instance_config_json(&instance, &instance.id, &plugin_id);
         client.upsert_instance(&instance.id, &cfg_json).await?;
 
         let payload: Value = serde_json::to_value(req)
