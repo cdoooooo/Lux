@@ -417,7 +417,7 @@ fn build_router(state: Arc<AppState>) -> Router {
 
 async fn html_response_fallback(uri: axum::http::Uri) -> Response {
     if uri.path().starts_with("/v1/ui-assets/") {
-        return html_response();
+        return html_response().await;
     }
     (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "not found" }))).into_response()
 }
