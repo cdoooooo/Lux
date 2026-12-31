@@ -10,78 +10,101 @@
 
 use std::sync::Arc;
 
-use hexgate_core::{HexError, Result};
+use hexgate_core::{HexError, HexgateConfig, Result};
 use serde_json::Value;
 
 use hexgate_organizer::naming_hook::{
     normalize_naming_plugin_id, OrganizerNamingBinding, OrganizerNamingRequest,
     OrganizerNamingResolver, OrganizerNamingResponse,
 };
+use parking_lot::RwLock;
 
-use crate::state::AppState;
+use crate::pluginhost::PluginHostManager;
+use crate::state::{build_remote_plugin_instance_json, AppState};
 
 struct PluginOrganizerNamingResolver {
-    state: AppState,
+    config: Arc<RwLock<HexgateConfig>>,
+    plugin_host: Arc<PluginHostManager>,
 }
 
-#[async_trait::async_trait]
 impl OrganizerNamingResolver for PluginOrganizerNamingResolver {
-    async fn resolve_naming(
-        &self,
-        binding: &OrganizerNamingBinding,
-        req: &OrganizerNamingRequest,
-    ) -> Result<OrganizerNamingResponse> {
-        let plugin_id = normalize_naming_plugin_id(&binding.plugin_id)
-            .ok_or_else(|| HexError::InvalidInput("invalid naming plugin id".into()))?;
-        let (client, _) = self.state.plugin_host.ensure_client(&plugin_id).await?;
+    fn resolve_naming<'a>(
+        &'a self,
+        binding: &'a OrganizerNamingBinding,
+        req: &'a OrganizerNamingRequest,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<OrganizerNamingResponse>> + Send + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            let plugin_id = normalize_naming_plugin_id(&binding.plugin_id)
+                .ok_or_else(|| HexError::InvalidInput("invalid naming plugin id".into()))?;
+            let (client, _) = self.plugin_host.ensure_client(&plugin_id).await?;
 
-        // Sync the bound instance's latest persisted config into the plugin process before
-        // invoking naming (mirrors instance_action_typed in routes/plugins.rs).
-        let instance = self
-            .state
-            .config
-            .read()
-            .plugins
-            .instances
-            .iter()
-            .find(|inst| inst.id == binding.instance_id)
-            .cloned()
-            .ok_or_else(|| {
-                HexError::NotFound(format!(
-                    "naming plugin instance '{}' not found (plugin '{}')",
-                    binding.instance_id, plugin_id
-                ))
+            // Sync the bound instance's latest persisted config into the plugin process before
+            // invoking naming (mirrors instance_action_typed in routes/plugins.rs).
+            let instance = self
+                .config
+                .read()
+                .plugins
+                .instances
+                .iter()
+                .find(|inst| inst.id == binding.instance_id)
+                .cloned()
+                .ok_or_else(|| {
+                    HexError::NotFound(format!(
+                        "naming plugin instance '{}' not found (plugin '{}')",
+                        binding.instance_id, plugin_id
+                    ))
+                })?;
+            let global_proxy = self.config.read().system.proxy.clone();
+            let category_hint = self.plugin_host.resolve_external_category(&plugin_id);
+            let cfg_json = build_remote_plugin_instance_json(
+                &instance,
+                &instance.id,
+                &plugin_id,
+                &global_proxy,
+                category_hint.as_deref(),
+            );
+            client.upsert_instance(&instance.id, &cfg_json).await?;
+
+            let payload: Value = serde_json::to_value(req).map_err(|e| {
+                HexError::Serialization(format!("encode organizer.naming request: {e}"))
             })?;
-        let cfg_json = self
-            .state
-            .build_remote_plugin_instance_config_json(&instance, &instance.id, &plugin_id);
-        client.upsert_instance(&instance.id, &cfg_json).await?;
-
-        let payload: Value = serde_json::to_value(req)
-            .map_err(|e| HexError::Serialization(format!("encode organizer.naming request: {e}")))?;
-        let raw_resp = client
-            .organizer_naming(&instance.id, &payload)
-            .await?;
-        // Plugin RPC responses may be raw or wrapped in an envelope (`data` / `result`).
-        let unwrapped = raw_resp
-            .get("data")
-            .filter(|v| v.is_object())
-            .or_else(|| raw_resp.get("result").filter(|v| v.is_object()))
-            .cloned()
-            .unwrap_or(raw_resp);
-        serde_json::from_value::<OrganizerNamingResponse>(unwrapped).map_err(|e| {
-            HexError::Serialization(format!(
-                "decode organizer.naming response from '{}/{}': {e}",
-                plugin_id, instance.id
-            ))
+            let raw_resp = client
+                .organizer_naming(&instance.id, &payload)
+                .await?;
+            // Plugin RPC responses may be raw or wrapped in an envelope (`data` / `result`).
+            let unwrapped = raw_resp
+                .get("data")
+                .filter(|v| v.is_object())
+                .or_else(|| raw_resp.get("result").filter(|v| v.is_object()))
+                .cloned()
+                .unwrap_or(raw_resp);
+            serde_json::from_value::<OrganizerNamingResponse>(unwrapped).map_err(|e| {
+                HexError::Serialization(format!(
+                    "decode organizer.naming response from '{}/{}': {e}",
+                    plugin_id, instance.id
+                ))
+            })
         })
     }
+}
+
+/// Creates a shared resolver from explicit config + plugin_host handles (no `AppState` cycle).
+pub fn resolver_for_parts(
+    config: Arc<RwLock<HexgateConfig>>,
+    plugin_host: Arc<PluginHostManager>,
+) -> Arc<dyn OrganizerNamingResolver> {
+    Arc::new(PluginOrganizerNamingResolver {
+        config,
+        plugin_host,
+    })
 }
 
 /// Creates a shared resolver handle bound to `state` for injection into organizer engines
 /// and local organizers.
 pub fn resolver_for_state(state: &AppState) -> Arc<dyn OrganizerNamingResolver> {
-    Arc::new(PluginOrganizerNamingResolver {
-        state: state.clone(),
-    })
+    resolver_for_parts(state.config.clone(), state.plugin_host.clone())
 }

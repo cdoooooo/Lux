@@ -124,13 +124,16 @@ pub struct OrganizerDefaultTarget {
 
 /// Abstraction implemented by `hexgate-server`'s plugin host bridge and injected into
 /// `OrganizerEngine`, `LocalOrganizer` and direct target planning.
-#[async_trait::async_trait]
 pub trait OrganizerNamingResolver: Send + Sync {
-    async fn resolve_naming(
-        &self,
-        binding: &OrganizerNamingBinding,
-        req: &OrganizerNamingRequest,
-    ) -> Result<OrganizerNamingResponse>;
+    fn resolve_naming<'a>(
+        &'a self,
+        binding: &'a OrganizerNamingBinding,
+        req: &'a OrganizerNamingRequest,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<OrganizerNamingResponse>> + Send + 'a,
+        >,
+    >;
 }
 
 fn is_tv_target(media_type: &str, parsed: &ParsedMedia) -> bool {
@@ -423,16 +426,23 @@ mod tests {
         response: OrganizerNamingResponse,
     }
 
-    #[async_trait::async_trait]
     impl OrganizerNamingResolver for MockResolver {
-        async fn resolve_naming(
-            &self,
-            _binding: &OrganizerNamingBinding,
-            req: &OrganizerNamingRequest,
-        ) -> Result<OrganizerNamingResponse> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            assert_eq!(req.api_version, ORGANIZER_NAMING_API_VERSION);
-            Ok(self.response.clone())
+        fn resolve_naming<'a>(
+            &'a self,
+            _binding: &'a OrganizerNamingBinding,
+            req: &'a OrganizerNamingRequest,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<OrganizerNamingResponse>>
+                    + Send
+                    + 'a,
+            >,
+        > {
+            Box::pin(async move {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(req.api_version, ORGANIZER_NAMING_API_VERSION);
+                Ok(self.response.clone())
+            })
         }
     }
 

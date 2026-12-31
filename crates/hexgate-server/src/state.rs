@@ -1371,6 +1371,7 @@ impl RapidUploadProber for Server115RapidProber {
 /// Holds individual handles (NOT `AppState`) to avoid `AppState -> UploadQueue -> Hook -> AppState` Arc cycles.
 struct ServerPostUploadHook {
     config: Arc<RwLock<HexgateConfig>>,
+    plugin_host: Arc<PluginHostManager>,
     store: Store,
     logs: LogBatcher,
     events: EventBus,
@@ -2299,7 +2300,10 @@ impl PostUploadHook for ServerPostUploadHook {
                             .with_tmdb_client(tmdb)
                             .with_douban_client(douban)
                             .with_shared_inbox_cache(self.organizer_inbox_cache.clone())
-                            .with_naming_resolver(crate::organizer_naming::resolver_for_state(&*self));
+                            .with_naming_resolver(crate::organizer_naming::resolver_for_parts(
+                                self.config.clone(),
+                                self.plugin_host.clone(),
+                            ));
                             let only_paths: HashSet<String> = cloud_paths.iter().cloned().collect();
                             let run_opts = OrganizeRunOptions {
                                 task_index: org_idx.map(|i| i as i64).unwrap_or(-1),
@@ -3273,12 +3277,18 @@ impl AppState {
             Arc::new(RwLock::new(None));
         let organizer_inbox_cache = new_shared_inbox_cache();
 
+        let plugin_host = Arc::new(PluginHostManager::from_data_dir(
+            &data_dir,
+            builtin_plugin_ids(),
+        ));
+
         // P0 #31: Attach real 115 rapid-upload prober and post-upload STRM/Organizer/Emby hook.
         upload.set_rapid_prober(Some(Arc::new(Server115RapidProber {
             pool115: pool115.clone(),
         })));
         upload.add_post_upload_hook(Arc::new(ServerPostUploadHook {
             config: config_arc.clone(),
+            plugin_host: plugin_host.clone(),
             store: store.clone(),
             logs: logs.clone(),
             events: events.clone(),
@@ -3487,10 +3497,6 @@ impl AppState {
         }
 
         // Wave 14: External UDS plugin host & hot-installer (15 built-in compiled plugins)
-        let plugin_host = Arc::new(PluginHostManager::from_data_dir(
-            &data_dir,
-            builtin_plugin_ids(),
-        ));
         let initial_global_proxy =
             (!cfg.system.proxy.trim().is_empty()).then(|| cfg.system.proxy.clone());
         let plugin_installer = Arc::new(
@@ -9413,6 +9419,7 @@ mod tests {
         // 2. ServerPostUploadHook strict resolution & account-ref matching
         let hook = ServerPostUploadHook {
             config: state.config.clone(),
+            plugin_host: state.plugin_host.clone(),
             store: state.store.clone(),
             logs: state.logs.clone(),
             events: state.events.clone(),
@@ -9847,6 +9854,7 @@ mod tests {
 
         let hook = ServerPostUploadHook {
             config: state.config.clone(),
+            plugin_host: state.plugin_host.clone(),
             store: state.store.clone(),
             logs: state.logs.clone(),
             events: state.events.clone(),
@@ -10481,6 +10489,7 @@ mod tests {
 
         let hook = ServerPostUploadHook {
             config: state.config.clone(),
+            plugin_host: state.plugin_host.clone(),
             store: state.store.clone(),
             logs: state.logs.clone(),
             events: state.events.clone(),
@@ -11471,6 +11480,7 @@ UnixServer(sock, Handler).serve_forever()
 
         let hook = ServerPostUploadHook {
             config: state.config.clone(),
+            plugin_host: state.plugin_host.clone(),
             store: state.store.clone(),
             logs: state.logs.clone(),
             events: state.events.clone(),
@@ -11586,6 +11596,7 @@ UnixServer(sock, Handler).serve_forever()
         //    and strips `storage:` prefix before generating the STRM URL.
         let hook = ServerPostUploadHook {
             config: state.config.clone(),
+            plugin_host: state.plugin_host.clone(),
             store: state.store.clone(),
             logs: state.logs.clone(),
             events: state.events.clone(),

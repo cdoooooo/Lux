@@ -30,6 +30,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import OrganizerPluginInstancesPanel from "./OrganizerPluginInstancesPanel"
 
 type HostEnvInfo = {
   os: string
@@ -763,6 +764,10 @@ export default function PluginPackagesPanel({ tabBar, onCountChange, onChanged }
           )}
         </CardContent>
       </Card>
+
+      {categoryFilter === "organizer" && (
+        <OrganizerPluginInstancesPanel packages={packages} />
+      )}
 
       {/* Local Upload Install Dialog */}
       <Dialog
