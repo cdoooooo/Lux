@@ -389,6 +389,7 @@ pub async fn apply_organizer_naming_dir_and_name(
 
 /// Applies the bound naming plugin to a local filesystem destination path, returning an
 /// absolute `PathBuf` guaranteed lexically under `task`'s local destination root.
+#[allow(clippy::too_many_arguments)]
 pub async fn apply_organizer_naming_local(
     task: &OrganizerTaskConfig,
     parsed: &ParsedMedia,
