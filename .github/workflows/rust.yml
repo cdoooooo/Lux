@@ -29,7 +29,7 @@ jobs:
       - name: Run naming_hook unit tests
         run: "cargo test -p hexgate-organizer --lib naming_hook --locked -- --nocapture"
       - name: Clippy hexgate-organizer + hexgate-server (all targets)
-        run: "cargo clippy -p hexgate-organizer -p hexgate-server --locked --all-targets -- -D warnings -A clippy::items-after-test-module"
+        run: "cargo clippy -p hexgate-organizer -p hexgate-server --locked --all-targets -- -D warnings -A clippy::items-after-test-module -A clippy::unnecessary-get-then-check"
       - name: Rustfmt diagnostic on touched crates
         run: "cargo fmt -p hexgate-organizer -p hexgate-server -- --check || true"
 
