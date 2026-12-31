@@ -206,6 +206,7 @@ fn default_rel_dir_cloud(default_dir: &str, norm_root: &str) -> String {
         .unwrap_or_default()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_request(
     task: &OrganizerTaskConfig,
     binding: &OrganizerNamingBinding,
