@@ -724,6 +724,25 @@ impl UdsPluginClient {
         .await
     }
 
+    /// Invoke the generic `organizer.naming` endpoint on a plugin instance.
+    /// Bounded by a 15s timeout so a hung plugin cannot stall an organizer scan.
+    pub async fn organizer_naming(&self, instance_id: &str, payload: &Value) -> Result<Value> {
+        let path = Self::instance_path(instance_id, "organizer/naming");
+        tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            self.do_json(
+                &self.meta_client,
+                reqwest::Method::POST,
+                &path,
+                Some(payload),
+            ),
+        )
+        .await
+        .map_err(|_| {
+            HexError::Network(format!("organizer.naming timed out for instance {instance_id}"))
+        })?
+    }
+
     // ---- Stream Pool Endpoints ----
 
     pub async fn sync_stream_pool(&self, cfg: &Value) -> Result<()> {

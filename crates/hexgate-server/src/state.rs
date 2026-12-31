@@ -2298,7 +2298,8 @@ impl PostUploadHook for ServerPostUploadHook {
                             .with_policies(cfg.movie.clone(), cfg.tv.clone())
                             .with_tmdb_client(tmdb)
                             .with_douban_client(douban)
-                            .with_shared_inbox_cache(self.organizer_inbox_cache.clone());
+                            .with_shared_inbox_cache(self.organizer_inbox_cache.clone())
+                            .with_naming_resolver(crate::organizer_naming::resolver_for_state(&*self));
                             let only_paths: HashSet<String> = cloud_paths.iter().cloned().collect();
                             let run_opts = OrganizeRunOptions {
                                 task_index: org_idx.map(|i| i as i64).unwrap_or(-1),

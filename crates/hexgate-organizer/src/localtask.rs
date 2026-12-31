@@ -28,6 +28,7 @@ use crate::naming::{
     category_dest_path, format_episode_filename_with_fields, format_extra_filename_with_fields,
     format_movie_filename_with_fields, movie_base_name, season_dir_name,
 };
+use crate::naming_hook::{apply_organizer_naming_local, OrganizerNamingResolver};
 use crate::parser::{
     contains_cjk, has_explicit_season_marker, is_episode_name, is_extra_or_sample_video,
     is_generic_container_dir, is_hard_sample_or_trailer, is_parsed_episode,
@@ -331,6 +332,7 @@ pub struct LocalOrganizer {
     tmdb: Arc<TmdbClient>,
     douban: Arc<DoubanClient>,
     scraper: MetadataScraper,
+    naming_resolver: Option<Arc<dyn OrganizerNamingResolver>>,
 }
 
 impl LocalOrganizer {
@@ -347,7 +349,13 @@ impl LocalOrganizer {
             tmdb,
             douban,
             scraper,
+            naming_resolver: None,
         }
+    }
+
+    pub fn with_naming_resolver(mut self, resolver: Arc<dyn OrganizerNamingResolver>) -> Self {
+        self.naming_resolver = Some(resolver);
+        self
     }
 
     /// Execute a local organizer task (`move` / `hardlink` / `copy`).
@@ -794,8 +802,45 @@ impl LocalOrganizer {
             );
             let cat_dir =
                 category_dest_path(&task.movie_dest_path, tmdb_match.as_ref(), movie_policy);
-            let dest_dir = PathBuf::from(cat_dir).join(movie_base_name(title, year));
-            let dest_path = dest_dir.join(&new_name);
+            let default_dest_path = PathBuf::from(cat_dir)
+                .join(movie_base_name(title, year))
+                .join(&new_name);
+            let source_file_name = video_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let dest_path = match apply_organizer_naming_local(
+                task,
+                &parsed,
+                tmdb_match.as_ref(),
+                "movie",
+                source_file_name,
+                &default_dest_path,
+                self.naming_resolver.as_deref(),
+            )
+            .await
+            {
+                Ok(p) => p,
+                Err(e) => {
+                    let msg = format!("命名插件计算目标路径失败: {e}");
+                    report.failed += 1;
+                    report.errors.push(msg.clone());
+                    report.items.push(LocalOrganizeItemResult {
+                        source_path: video_path.clone(),
+                        target_path: default_dest_path,
+                        media_type: "movie".into(),
+                        status: "failed".into(),
+                        sidecars_followed: 0,
+                        message: msg,
+                    });
+                    continue;
+                }
+            };
+            let new_name = dest_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::to_owned)
+                .unwrap_or(new_name);
             let dest_claim_key = normalize_local_target_claim_key(&dest_path);
 
             if claimed_targets.contains(&dest_claim_key) {
@@ -1242,7 +1287,43 @@ impl LocalOrganizer {
                         ),
                     )
                 };
-                let dest_path = dest_dir.join(&new_name);
+                let default_dest_path = dest_dir.join(&new_name);
+                let source_file_name = video_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                let dest_path = match apply_organizer_naming_local(
+                    task,
+                    &ep,
+                    tmdb_match.as_ref(),
+                    "tv",
+                    source_file_name,
+                    &default_dest_path,
+                    self.naming_resolver.as_deref(),
+                )
+                .await
+                {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let msg = format!("命名插件计算目标路径失败: {e}");
+                        report.failed += 1;
+                        report.errors.push(msg.clone());
+                        report.items.push(LocalOrganizeItemResult {
+                            source_path: video_path.clone(),
+                            target_path: default_dest_path,
+                            media_type: "tv".into(),
+                            status: "failed".into(),
+                            sidecars_followed: 0,
+                            message: msg,
+                        });
+                        continue;
+                    }
+                };
+                let new_name = dest_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(str::to_owned)
+                    .unwrap_or(new_name);
                 let dest_claim_key = normalize_local_target_claim_key(&dest_path);
 
                 if claimed_targets.contains(&dest_claim_key) {
@@ -1709,6 +1790,26 @@ impl LocalOrganizer {
         } else {
             LocalTransferMode::Move
         };
+
+        let source_file_name = src_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(old_name.as_str());
+        let dest_path = apply_organizer_naming_local(
+            task,
+            &parsed,
+            Some(&tmdb_match),
+            &media_type,
+            source_file_name,
+            &dest_path,
+            self.naming_resolver.as_deref(),
+        )
+        .await?;
+        let new_name = dest_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(str::to_owned)
+            .unwrap_or(new_name);
 
         // Never silently overwrite a different existing library file during manual reorganize.
         if dest_path.exists() && !is_same_local_file(&src_path, &dest_path) {

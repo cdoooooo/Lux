@@ -1823,7 +1823,8 @@ fn build_organizer_engine(state: &AppState) -> OrganizerEngine {
     let mut engine = OrganizerEngine::new(state.store.clone(), state.events.clone(), cfg.organizer)
         .with_policies(cfg.movie, cfg.tv)
         .with_shared_inbox_cache(state.organizer_inbox_cache.clone())
-        .with_douban_client(state.shared_douban_client());
+        .with_douban_client(state.shared_douban_client())
+        .with_naming_resolver(crate::organizer_naming::resolver_for_state(state));
     if let Some(tmdb) = state.shared_tmdb_client() {
         engine = engine.with_tmdb_client(tmdb);
     }
@@ -1840,6 +1841,7 @@ fn build_local_organizer(state: &AppState) -> LocalOrganizer {
         tmdb,
         state.shared_douban_client(),
     )
+    .with_naming_resolver(crate::organizer_naming::resolver_for_state(state))
 }
 
 async fn run_organizer(
@@ -3268,7 +3270,12 @@ async fn build_direct_plan_inner(
         pre_resolved_match: None,
     };
     let tmdb_opt = state.shared_tmdb_client();
-    plan_direct_targets(&input, tmdb_opt.as_deref())
+    let naming_resolver = crate::organizer_naming::resolver_for_state(&state);
+    plan_direct_targets(
+        &input,
+        tmdb_opt.as_deref(),
+        Some(naming_resolver.as_ref()),
+    )
         .await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, e.to_string()))
 }

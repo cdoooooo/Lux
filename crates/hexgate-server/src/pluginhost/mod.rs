@@ -34,5 +34,5 @@ pub use manager::{
     category_subdir_and_prefix, is_valid_plugin_id, normalize_plugin_id,
     resolve_default_plugin_state_dir, validate_category, BinarySlot, ExternalPluginSnapshot,
     PluginHostConfig, PluginHostManager, ProbedPluginInfo, BINARY_PREFIX_DOWNLOADER,
-    BINARY_PREFIX_DRIVER, BINARY_PREFIX_SOURCE, PLUGIN_BINARY_PREFIXES,
+    BINARY_PREFIX_DRIVER, BINARY_PREFIX_ORGANIZER, BINARY_PREFIX_SOURCE, PLUGIN_BINARY_PREFIXES,
 };

@@ -22,6 +22,10 @@ export interface OrganizerTask {
   min_video_size_mb: number
   movie_naming_fields: string[]
   tv_naming_fields: string[]
+  /** 通用 organizer.naming 插件 ID（绑定到 organizer_naming_instance 时生效）。 */
+  organizer_naming_plugin?: string
+  /** 命名插件实例 ID；为空或插件卸载时回退到内置命名规则。 */
+  organizer_naming_instance?: string
 }
 
 export interface LocalMetadataConfig {

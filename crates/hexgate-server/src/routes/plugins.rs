@@ -335,7 +335,10 @@ fn resolve_plugin_category(state: &AppState, plugin_type: &str) -> String {
     let norm = normalize_plugin_type(plugin_type);
     if let Some(cat) = state.plugin_host.resolve_external_category(&norm) {
         let cat_norm = cat.trim().to_ascii_lowercase();
-        if matches!(cat_norm.as_str(), "storage" | "source" | "downloader") {
+        if matches!(
+                cat_norm.as_str(),
+                "storage" | "source" | "downloader" | "organizer"
+            ) {
             return cat_norm;
         }
     }
@@ -345,7 +348,10 @@ fn resolve_plugin_category(state: &AppState, plugin_type: &str) -> String {
         && let Some(cat) = state.plugin_host.resolve_external_category(trimmed)
     {
         let cat_norm = cat.trim().to_ascii_lowercase();
-        if matches!(cat_norm.as_str(), "storage" | "source" | "downloader") {
+        if matches!(
+                cat_norm.as_str(),
+                "storage" | "source" | "downloader" | "organizer"
+            ) {
             return cat_norm;
         }
     }
@@ -354,7 +360,10 @@ fn resolve_plugin_category(state: &AppState, plugin_type: &str) -> String {
 
 fn effective_instance_category(state: &AppState, inst: &PluginInstanceConfig) -> String {
     let explicit = inst.category.trim().to_ascii_lowercase();
-    if matches!(explicit.as_str(), "storage" | "source" | "downloader") {
+    if matches!(
+        explicit.as_str(),
+        "storage" | "source" | "downloader" | "organizer"
+    ) {
         return explicit;
     }
     resolve_plugin_category(state, &inst.plugin_type)

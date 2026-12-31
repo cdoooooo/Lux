@@ -138,6 +138,8 @@ function formatCategoryLabel(cat?: string): string {
       return "资源源"
     case "downloader":
       return "下载器"
+    case "organizer":
+      return "整理命名"
     default:
       return "存储驱动"
   }
@@ -183,7 +185,7 @@ export default function PluginPackagesPanel({ tabBar, onCountChange, onChanged }
   const [host, setHost] = useState<HostEnvInfo | null>(null)
   const [packages, setPackages] = useState<PluginPackageItem[]>([])
   const [loading, setLoading] = useState(true)
-  const [categoryFilter, setCategoryFilter] = useState<"all" | "source" | "storage" | "downloader">("all")
+  const [categoryFilter, setCategoryFilter] = useState<"all" | "source" | "storage" | "downloader" | "organizer">("all")
 
   // Upload dialog state
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -598,6 +600,7 @@ export default function PluginPackagesPanel({ tabBar, onCountChange, onChanged }
                   { id: "source", label: "资源源" },
                   { id: "storage", label: "存储驱动" },
                   { id: "downloader", label: "下载器" },
+                  { id: "organizer", label: "整理命名" },
                 ] as const
               ).map(opt => (
                 <button

@@ -11,6 +11,7 @@ pub mod localtask;
 pub mod media_context;
 pub mod metadata;
 pub mod naming;
+pub mod naming_hook;
 pub mod parser;
 pub mod remote_record_resolver;
 pub mod template;
@@ -30,6 +31,12 @@ pub use parser::{
     parse_chinese_numeral, parse_media_filename, parse_media_with_context, season_directory_number,
     should_archive_to_extras, should_ignore_local_entry_name, should_skip_episode, MediaKind,
     ParsedMedia, CONTENT_KIND_EXTRA, CONTENT_KIND_MAIN, CONTENT_KIND_PILOT, CONTENT_KIND_SAMPLE,
+};
+pub use naming_hook::{
+    apply_organizer_naming_cloud, apply_organizer_naming_dir_and_name, apply_organizer_naming_local,
+    organizer_naming_binding, OrganizerNamingBinding, OrganizerNamingRequest,
+    OrganizerNamingResolver, OrganizerNamingResponse, ORGANIZER_NAMING_API_VERSION,
+    ORGANIZER_NAMING_INSTANCE_KEY, ORGANIZER_NAMING_OPTIONS_KEY, ORGANIZER_NAMING_PLUGIN_KEY,
 };
 pub use template::render_target_path;
 pub use tmdb::{

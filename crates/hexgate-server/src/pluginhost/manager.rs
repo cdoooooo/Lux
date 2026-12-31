@@ -29,11 +29,13 @@ use super::client::{
 pub const BINARY_PREFIX_DRIVER: &str = "hexgate-driver-";
 pub const BINARY_PREFIX_SOURCE: &str = "hexgate-source-";
 pub const BINARY_PREFIX_DOWNLOADER: &str = "hexgate-downloader-";
+pub const BINARY_PREFIX_ORGANIZER: &str = "hexgate-organizer-";
 
-pub const PLUGIN_BINARY_PREFIXES: [&str; 3] = [
+pub const PLUGIN_BINARY_PREFIXES: [&str; 4] = [
     BINARY_PREFIX_DRIVER,
     BINARY_PREFIX_SOURCE,
     BINARY_PREFIX_DOWNLOADER,
+    BINARY_PREFIX_ORGANIZER,
 ];
 
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(40);
@@ -79,8 +81,9 @@ pub fn validate_category(raw: &str) -> Result<&'static str> {
         "" | "storage" => Ok("storage"),
         "source" => Ok("source"),
         "downloader" => Ok("downloader"),
+        "organizer" => Ok("organizer"),
         other => Err(HexError::InvalidInput(format!(
-            "非法的插件类别: {other:?}（仅允许 storage / source / downloader）"
+            "非法的插件类别: {other:?}（仅允许 storage / source / downloader / organizer）"
         ))),
     }
 }
@@ -90,6 +93,7 @@ pub fn category_subdir_and_prefix(category: &str) -> (&'static str, &'static str
     match category.trim().to_ascii_lowercase().as_str() {
         "source" => ("sources", BINARY_PREFIX_SOURCE),
         "downloader" => ("downloaders", BINARY_PREFIX_DOWNLOADER),
+        "organizer" => ("organizers", BINARY_PREFIX_ORGANIZER),
         _ => ("drivers", BINARY_PREFIX_DRIVER),
     }
 }
@@ -382,6 +386,7 @@ impl PluginHostManager {
             self.config.install_root.join("drivers"),
             self.config.install_root.join("sources"),
             self.config.install_root.join("downloaders"),
+            self.config.install_root.join("organizers"),
         ];
         for d in &self.config.extra_plugin_dirs {
             if !dirs.iter().any(|existing| existing == d) {
@@ -1638,6 +1643,9 @@ fn parse_binary_filename(name: &str) -> Option<(String, &'static str)> {
     if let Some(id) = trimmed.strip_prefix(BINARY_PREFIX_DOWNLOADER) {
         return Some((normalize_plugin_id(id), "downloader"));
     }
+    if let Some(id) = trimmed.strip_prefix(BINARY_PREFIX_ORGANIZER) {
+        return Some((normalize_plugin_id(id), "organizer"));
+    }
     None
 }
 
@@ -1860,6 +1868,11 @@ srv.serve_forever()
         assert_eq!(validate_category("storage").unwrap(), "storage");
         assert_eq!(validate_category("source").unwrap(), "source");
         assert_eq!(validate_category("downloader").unwrap(), "downloader");
+        assert_eq!(validate_category("organizer").unwrap(), "organizer");
+        assert_eq!(
+            parse_binary_filename("hexgate-organizer-templatenamer"),
+            Some(("templatenamer".to_owned(), "organizer"))
+        );
         assert!(validate_category("invalid").is_err());
     }
 

@@ -140,6 +140,7 @@ fn finalize_direct_plan_summary(plan: &mut DirectTargetPlan) {
 pub async fn plan_direct_targets(
     input: &DirectTargetInput,
     tmdb_client: Option<&TmdbClient>,
+    naming_resolver: Option<&dyn crate::naming_hook::OrganizerNamingResolver>,
 ) -> Result<DirectTargetPlan> {
     let media_type = normalized_media_type(&input.media_type);
     if media_type.is_empty() {
@@ -202,7 +203,23 @@ pub async fn plan_direct_targets(
                 &ext,
                 &input.task.movie_naming_fields,
             );
-            let remote_dir = normalize_cloud_path(&format!("{category_path}/{base_name}"));
+            let default_dir = normalize_cloud_path(&format!("{category_path}/{base_name}"));
+            let src_file_name = Path::new(src)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(src.as_str());
+            let (remote_dir, new_name) = crate::naming_hook::apply_organizer_naming_dir_and_name(
+                &input.task,
+                &parsed,
+                Some(&tmdb_match),
+                "movie",
+                src_file_name,
+                &default_dir,
+                &new_name,
+                false,
+                naming_resolver,
+            )
+            .await?;
             let remote_target = normalize_cloud_path(&format!("{remote_dir}/{new_name}"));
             if !seen_targets.insert(remote_target.to_lowercase()) {
                 return Err(HexError::InvalidInput(format!(
@@ -346,6 +363,22 @@ pub async fn plan_direct_targets(
                 )),
             )
         };
+        let src_file_name = Path::new(src)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(src.as_str());
+        let (target_dir, new_name) = crate::naming_hook::apply_organizer_naming_dir_and_name(
+            &input.task,
+            ep,
+            Some(&tmdb_match),
+            "tv",
+            src_file_name,
+            &target_dir,
+            &new_name,
+            archive_extra,
+            naming_resolver,
+        )
+        .await?;
         let remote_target = normalize_cloud_path(&format!("{target_dir}/{new_name}"));
         if !seen_targets.insert(remote_target.to_lowercase()) {
             return Err(HexError::InvalidInput(format!(
@@ -533,7 +566,7 @@ mod tests {
             ..Default::default()
         };
 
-        let plan = plan_direct_targets(&input, None).await.unwrap();
+        let plan = plan_direct_targets(&input, None, None).await.unwrap();
         assert_eq!(plan.files.len(), 4);
         assert_eq!(
             plan.files[0].remote_target_path,

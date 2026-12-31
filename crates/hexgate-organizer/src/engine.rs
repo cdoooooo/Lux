@@ -33,6 +33,7 @@ use crate::naming::{
     format_movie_filename_with_fields, movie_base_name, normalize_default_tv_template,
     render_target_path, resolve_task_target_path, season_dir_name,
 };
+use crate::naming_hook::{apply_organizer_naming_cloud, OrganizerNamingResolver};
 use crate::parser::{
     contains_cjk, has_explicit_season_marker, is_extra_or_sample_video, is_generic_container_dir,
     is_hard_sample_or_trailer, is_video_file, parse_media_filename, parse_media_with_context,
@@ -445,6 +446,7 @@ pub struct OrganizerEngine {
     tv_policy: CategoryPolicyConfig,
     inbox_cache: Arc<InboxScanCache>,
     move_throttle: Duration,
+    naming_resolver: Option<Arc<dyn OrganizerNamingResolver>>,
 }
 
 impl OrganizerEngine {
@@ -465,7 +467,13 @@ impl OrganizerEngine {
             tv_policy: CategoryPolicyConfig::default(),
             inbox_cache: Arc::new(InboxScanCache::new(DEFAULT_INBOX_SCAN_TTL)),
             move_throttle: DEFAULT_115_MOVE_THROTTLE,
+            naming_resolver: None,
         }
+    }
+
+    pub fn with_naming_resolver(mut self, resolver: Arc<dyn OrganizerNamingResolver>) -> Self {
+        self.naming_resolver = Some(resolver);
+        self
     }
 
     pub fn with_policies(
@@ -1117,7 +1125,7 @@ impl OrganizerEngine {
 
             let (target_path, target_dir, target_name) =
                 if let Some(ref task_cfg) = options.task_config {
-                    match resolve_task_target_path(
+                    let resolved = match resolve_task_target_path(
                         task_cfg,
                         movie_policy,
                         tv_policy,
@@ -1126,6 +1134,21 @@ impl OrganizerEngine {
                         tmdb_match.as_ref(),
                         &sf.file.name,
                     ) {
+                        Ok(plan) => {
+                            apply_organizer_naming_cloud(
+                                task_cfg,
+                                &sf.parsed,
+                                tmdb_match.as_ref(),
+                                &sf.media_type,
+                                &sf.file.name,
+                                plan,
+                                self.naming_resolver.as_deref(),
+                            )
+                            .await
+                        }
+                        Err(e) => Err(e),
+                    };
+                    match resolved {
                         Ok(plan) => (plan.target_path, plan.target_dir, plan.target_name),
                         Err(e) => {
                             let msg = e.to_string();
@@ -2866,6 +2889,16 @@ impl OrganizerEngine {
                 Some(&tmdb_match),
                 &rec.original_name,
             )?;
+            let plan = apply_organizer_naming_cloud(
+                task_cfg,
+                &parsed,
+                Some(&tmdb_match),
+                &media_type,
+                &rec.original_name,
+                plan,
+                self.naming_resolver.as_deref(),
+            )
+            .await?;
             (plan.target_path, plan.target_dir, plan.target_name)
         } else {
             self.compute_default_target_path(

@@ -3647,7 +3647,8 @@ async fn files_organize(
             state.events.clone(),
             shared_tmdb,
             shared_douban,
-        );
+        )
+        .with_naming_resolver(crate::organizer_naming::resolver_for_state(&state));
         let local_opts = LocalOrganizerOptions {
             only_source_paths: Some(only_paths),
             skip_metadata_scrape: state.should_skip_duplicate_metadata_scrape(),
@@ -3812,7 +3813,8 @@ async fn files_organize(
     )
     .with_policies(cfg.movie.clone(), cfg.tv.clone())
     .with_douban_client(shared_douban)
-    .with_shared_inbox_cache(state.organizer_inbox_cache.clone());
+    .with_shared_inbox_cache(state.organizer_inbox_cache.clone())
+    .with_naming_resolver(crate::organizer_naming::resolver_for_state(&state));
     if let Some(tmdb) = state.shared_tmdb_client() {
         engine = engine.with_tmdb_client(tmdb);
     }

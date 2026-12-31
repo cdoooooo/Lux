@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch"
 import SchedulePicker from "@/components/SchedulePicker"
 import RemoteFolderPicker from "@/components/RemoteFolderPicker"
 import NamingRuleBuilder from "./NamingRuleBuilder"
+import OrganizerNamingPluginPicker from "./OrganizerNamingPluginPicker"
 import { resolveCloudDriverOptionValue, type CloudDriverOption } from "@/lib/config"
 import type { LocalMetadataConfig, OrganizerStrmTask, OrganizerTask } from "./types"
 
@@ -209,18 +210,30 @@ const TaskCard = memo(function TaskCard({
           />
         </div>
 
-        <NamingRuleBuilder
-          title="电影命名规则"
-          kind="movie"
-          value={task.movie_naming_fields}
-          onChange={fields => onUpdateTask(index, "movie_naming_fields", fields)}
+        <OrganizerNamingPluginPicker
+          pluginId={task.organizer_naming_plugin || ""}
+          instanceId={task.organizer_naming_instance || ""}
+          onChange={(pluginId, instanceId) => onUpdateTaskFields(index, {
+            organizer_naming_plugin: pluginId,
+            organizer_naming_instance: instanceId,
+          })}
         />
-        <NamingRuleBuilder
-          title="剧集命名规则"
-          kind="tv"
-          value={task.tv_naming_fields}
-          onChange={fields => onUpdateTask(index, "tv_naming_fields", fields)}
-        />
+        {!task.organizer_naming_plugin && (
+          <>
+            <NamingRuleBuilder
+              title="电影命名规则"
+              kind="movie"
+              value={task.movie_naming_fields}
+              onChange={fields => onUpdateTask(index, "movie_naming_fields", fields)}
+            />
+            <NamingRuleBuilder
+              title="剧集命名规则"
+              kind="tv"
+              value={task.tv_naming_fields}
+              onChange={fields => onUpdateTask(index, "tv_naming_fields", fields)}
+            />
+          </>
+        )}
 
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-secondary/25">
           <label className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-sm">

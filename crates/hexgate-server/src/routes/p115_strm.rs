@@ -4602,7 +4602,8 @@ async fn spawn_organizer_task_inner(state: AppState, index: usize) -> Response {
                 bg_state.events.clone(),
                 tmdb,
                 douban,
-            );
+            )
+            .with_naming_resolver(crate::organizer_naming::resolver_for_state(&bg_state));
             let opts = LocalOrganizerOptions {
                 cancel: Some(cancel_token.clone()),
                 skip_metadata_scrape: bg_state.should_skip_duplicate_metadata_scrape(),
@@ -4644,7 +4645,8 @@ async fn spawn_organizer_task_inner(state: AppState, index: usize) -> Response {
             .with_policies(movie_policy.clone(), tv_policy.clone())
             .with_shared_inbox_cache(bg_state.organizer_inbox_cache.clone())
             .with_tmdb_client(tmdb)
-            .with_douban_client(douban);
+            .with_douban_client(douban)
+            .with_naming_resolver(crate::organizer_naming::resolver_for_state(&bg_state));
             let opts = OrganizeRunOptions {
                 task_index: index as i64,
                 task_config: Some(task.clone()),

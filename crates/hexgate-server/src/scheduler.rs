@@ -2144,7 +2144,8 @@ fn spawn_scheduled_organizer_task_inner(
                 state.events.clone(),
                 tmdb_client,
                 douban_client,
-            );
+            )
+            .with_naming_resolver(crate::organizer_naming::resolver_for_state(&state));
             let opts = LocalOrganizerOptions {
                 cancel: Some(cancel_token.clone()),
                 skip_metadata_scrape: state.should_skip_duplicate_metadata_scrape(),
@@ -2250,7 +2251,8 @@ fn spawn_scheduled_organizer_task_inner(
         .with_policies(cfg.movie.clone(), cfg.tv.clone())
         .with_tmdb_client(tmdb_client)
         .with_douban_client(douban_client)
-        .with_shared_inbox_cache(state.organizer_inbox_cache.clone());
+        .with_shared_inbox_cache(state.organizer_inbox_cache.clone())
+        .with_naming_resolver(crate::organizer_naming::resolver_for_state(&state));
 
         let run_opts = OrganizeRunOptions {
             task_index: idx as i64,
@@ -6495,7 +6497,8 @@ async fn execute_single_media_pipeline_job(
                 state.events.clone(),
                 tmdb_client,
                 douban_client,
-            );
+            )
+            .with_naming_resolver(crate::organizer_naming::resolver_for_state(&state));
             let opts = LocalOrganizerOptions {
                 overwrite_existing: job.overwrite_existing,
                 cancel: Some(cancel_token.clone()),
@@ -6673,7 +6676,8 @@ async fn execute_single_media_pipeline_job(
             .with_policies(cfg.movie.clone(), cfg.tv.clone())
             .with_tmdb_client(tmdb_client)
             .with_douban_client(douban_client)
-            .with_shared_inbox_cache(state.organizer_inbox_cache.clone());
+            .with_shared_inbox_cache(state.organizer_inbox_cache.clone())
+            .with_naming_resolver(crate::organizer_naming::resolver_for_state(&state));
 
             let run_opts = OrganizeRunOptions {
                 task_index: resolved_task_idx,
@@ -8644,7 +8648,8 @@ async fn try_plan_pt_scheme_b(
     };
 
     let shared_tmdb = state.shared_tmdb_client();
-    match plan_direct_targets(&input, shared_tmdb.as_deref()).await {
+    let naming_resolver = crate::organizer_naming::resolver_for_state(&state);
+    match plan_direct_targets(&input, shared_tmdb.as_deref(), Some(naming_resolver.as_ref())).await {
         Ok(plan) if plan.files.iter().any(|f| !f.skip) => Some((org_idx, org_task, plan)),
         Ok(_) => None,
         Err(e) => {

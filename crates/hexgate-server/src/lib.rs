@@ -3,6 +3,7 @@
 
 pub mod auth;
 pub mod emby_proxy;
+pub mod organizer_naming;
 pub mod pluginhost;
 pub mod redirect302;
 pub mod routes;

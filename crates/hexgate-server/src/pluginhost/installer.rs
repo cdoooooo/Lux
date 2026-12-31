@@ -680,7 +680,7 @@ impl PluginInstaller {
 
     fn ensure_install_dirs(&self) -> Result<()> {
         let root = self.manager.install_root();
-        for sub in ["drivers", "sources", "downloaders", "staging"] {
+        for sub in ["drivers", "sources", "downloaders", "organizers", "staging"] {
             std::fs::create_dir_all(root.join(sub))?;
         }
         std::fs::create_dir_all(self.manager.state_dir())?;
