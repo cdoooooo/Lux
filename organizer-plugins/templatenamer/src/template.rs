@@ -837,9 +837,11 @@ mod tests {
 
     #[test]
     fn unsafe_segments_and_unknown_tags_are_handled() {
-        let mut t = TemplateSet::default();
-        t.tv_folder_template = "../{title}/bad".to_owned();
-        t.tv_template = "{unknown_tag}.{title}{ext}".to_owned();
+        let t = TemplateSet {
+            tv_folder_template: "../{title}/bad".to_owned(),
+            tv_template: "{unknown_tag}.{title}{ext}".to_owned(),
+            ..TemplateSet::default()
+        };
         let out = compute_naming(
             &t,
             &tv_parsed(),

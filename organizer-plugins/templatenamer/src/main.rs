@@ -439,8 +439,8 @@ async fn shutdown_signal() {
     {
         if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
             tokio::select! {
-                _ = term.recv() => return,
-                _ = tokio::signal::ctrl_c() => return,
+                _ = term.recv() => (),
+                _ = tokio::signal::ctrl_c() => (),
             }
         }
     }
