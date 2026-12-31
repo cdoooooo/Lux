@@ -1,0 +1,56 @@
+name: organizer.naming verify
+
+on:
+  push:
+    branches:
+      - ci/organizer-naming-verify
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-verify:
+    name: clippy (organizer+server all-targets) + hook tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Run naming_hook unit tests
+        run: "cargo test -p hexgate-organizer --lib naming_hook --locked -- --nocapture"
+      - name: Clippy hexgate-organizer + hexgate-server (all targets)
+        run: "cargo clippy -p hexgate-organizer -p hexgate-server --locked --all-targets -- -D warnings"
+      - name: Rustfmt diagnostic on touched crates
+        run: "cargo fmt -p hexgate-organizer -p hexgate-server -- --check || true"
+
+  web-verify:
+    name: web build + tests (compiles hex-web pages)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install web deps
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Web build
+        run: pnpm --dir web build
+      - name: Web tests
+        run: pnpm --dir web test
