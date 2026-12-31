@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  :root {
+    --color-background: #0b0f19;
+    --color-foreground: #e5e7eb;
+    --color-card: #111827;
+    --color-card-foreground: #e5e7eb;
+    --color-primary: #3b82f6;
+    --color-muted: #1f2937;
+    --color-muted-foreground: #9ca3af;
+    --color-border: rgba(255, 255, 255, 0.12);
+    --color-input: rgba(255, 255, 255, 0.15);
+  }
+  html.light {
+    --color-background: #ffffff;
+    --color-foreground: #111827;
+    --color-card: #ffffff;
+    --color-card-foreground: #111827;
+    --color-primary: #2563eb;
+    --color-muted: #f3f4f6;
+    --color-muted-foreground: #6b7280;
+    --color-border: rgba(17, 24, 39, 0.12);
+    --color-input: rgba(17, 24, 39, 0.15);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 14px 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    color: var(--color-foreground);
+    background: var(--color-background);
+  }
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding-bottom: 12px; margin-bottom: 12px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--color-muted); }
+  .tabs button {
+    border: 0; background: transparent; color: var(--color-muted-foreground);
+    height: 28px; padding: 0 14px; border-radius: 6px; font-size: 12px; cursor: pointer;
+  }
+  .tabs button.active { background: var(--color-card); color: var(--color-foreground); box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    height: 28px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid var(--color-border); background: var(--color-card); color: var(--color-foreground);
+    font-size: 12px; cursor: pointer; user-select: none;
+  }
+  .btn:hover { border-color: var(--color-primary); color: var(--color-primary); background: rgba(59, 130, 246, 0.07); }
+  .btn-primary {
+    background: var(--color-primary); border-color: var(--color-primary);
+    color: #fff; height: 32px; padding: 0 16px; font-weight: 500;
+  }
+  .btn-primary:hover { opacity: 0.92; color: #fff; background: var(--color-primary); }
+  .btn-primary:disabled { opacity: 0.55; cursor: default; }
+  .btn-ghost {
+    border-color: transparent; background: transparent; color: var(--color-muted-foreground); margin-left: auto;
+  }
+  .btn-ghost:hover { background: transparent; color: var(--color-foreground); }
+  .section { display: none; }
+  .section.active { display: block; }
+  .label-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .label { font-weight: 500; font-size: 13px; }
+  .preview-code {
+    max-width: 100%; word-break: break-all; border-radius: 6px;
+    background: var(--color-muted); color: var(--color-muted-foreground);
+    padding: 4px 8px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .seg-control { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--color-muted); margin-bottom: 10px; }
+  .seg-control button {
+    border: 0; background: transparent; color: var(--color-muted-foreground);
+    height: 26px; padding: 0 12px; border-radius: 6px; font-size: 12px; cursor: pointer;
+  }
+  .seg-control button.active { background: var(--color-card); color: var(--color-foreground); }
+  .chip-box {
+    min-height: 40px; border-radius: 6px; border: 1px solid var(--color-border);
+    background: rgba(127, 127, 127, 0.04); padding: 8px; margin-bottom: 12px;
+  }
+  .chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .chip {
+    height: 28px; gap: 4px; padding: 0 10px;
+    border-radius: 6px; border: 1px solid rgba(59, 130, 246, 0.28);
+    background: rgba(59, 130, 246, 0.11); color: var(--color-primary);
+    display: inline-flex; align-items: center; font-size: 12px; cursor: pointer; user-select: none;
+  }
+  .chip:hover { background: rgba(59, 130, 246, 0.18); }
+  .chip svg { width: 12px; height: 12px; flex-shrink: 0; }
+  .ext-tag { font-size: 12px; color: var(--color-muted-foreground); }
+  .empty-hint { font-size: 12px; color: var(--color-muted-foreground); }
+  .palette-group { margin-bottom: 10px; }
+  .group-label { display: block; font-size: 11px; color: var(--color-muted-foreground); margin-bottom: 4px; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .status { font-size: 12px; color: var(--color-muted-foreground); }
+  .status.err { color: #ef4444; }
+  .backend-check {
+    margin-top: 12px; padding: 8px 10px; border-radius: 6px;
+    border: 1px dashed var(--color-border); font-size: 11px; color: var(--color-muted-foreground);
+  }
+  .backend-check div { word-break: break-all; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="tabs">
+      <button type="button" id="tab-movie" class="active">电影模板</button>
+      <button type="button" id="tab-tv">剧集模板</button>
+    </div>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span id="status" class="status">加载中…</span>
+      <button type="button" id="save-btn" class="btn btn-primary" disabled>保存模板</button>
+    </div>
+  </div>
+
+  <div id="section-movie" class="section active"></div>
+  <div id="section-tv" class="section"></div>
+
+  <div class="backend-check" id="backend-check">正在连接插件进程…</div>
+
+<script>
+(function () {
+  const CHANNEL = "hexgate-plugin-bridge";
+  let seq = 0;
+  const pending = new Map();
+
+  function callHost(type, payload) {
+    return new Promise((resolve, reject) => {
+      const id = "req_" + (++seq);
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ channel: CHANNEL, type, id, payload: payload || {} }, "*");
+    });
+  }
+
+  const DEFAULTS = {
+    movie_folder_template: "{title} ({year}) {tmdb-{tmdb_id}}",
+    movie_template: "{en_title}.{year}.{resource_pix}.{web_source}.{resource_type}.{resource_effect}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}",
+    tv_folder_template: "{title} ({year}) {tmdb-{tmdb_id}}",
+    tv_season_folder_template: "{season_word} {season_num}",
+    tv_template: "{en_title}.{season_episode}.{year}.{resource_pix}.{web_source}.{resource_type}.{video_encode}.{color_depth}.{video_effect}.{fps}.{audio_encode}-{resource_team}{ext}"
+  };
+
+  const FIELD_LABEL = {
+    movie_folder_template: "电影文件夹",
+    movie_template: "电影文件名",
+    tv_folder_template: "剧集文件夹",
+    tv_season_folder_template: "季文件夹",
+    tv_template: "剧集文件名"
+  };
+
+  const MOVIE_FIELDS = ["movie_folder_template", "movie_template"];
+  const TV_FIELDS = ["tv_folder_template", "tv_season_folder_template", "tv_template"];
+  const isFilenameField = key => key === "movie_template" || key === "tv_template";
+
+  const CHAR_LIBRARY = [
+    { label: "空格", value: " " }, { label: ".", value: "." }, { label: "-", value: "-" },
+    { label: "_", value: "_" }, { label: "(", value: "(" }, { label: ")", value: ")" },
+    { label: "[", value: "[" }, { label: "]", value: "]" }, { label: "{", value: "{" }, { label: "}", value: "}" }
+  ];
+  const CHAR_VALUES = new Set(CHAR_LIBRARY.map(c => c.value));
+
+  function tagGroups(kind) {
+    const basic = { label: "基础信息", fields: [
+      { tag: "title", label: kind === "movie" ? "中文标题" : "中文剧名" },
+      { tag: "en_title", label: kind === "movie" ? "英文片名" : "英文剧名" },
+      { tag: "year", label: kind === "movie" ? "公映年份" : "首播年份" },
+      { tag: "tmdb_id", label: "TMDB编号" },
+      { tag: "tmdb-{tmdb_id}", label: "TMDB标签" },
+      { tag: "part", label: "分Part" },
+      { tag: "resource_team", label: "制作组" }
+    ]};
+    const episode = { label: "剧集专属", fields: [
+      { tag: "season_word", label: "Season" },
+      { tag: "season_episode", label: "季数集数" },
+      { tag: "season_num", label: "季号(补零)" },
+      { tag: "season_number", label: "季号(无补零)" },
+      { tag: "episode_num", label: "集号" }
+    ]};
+    const resource = { label: "资源信息", fields: [
+      { tag: "resource_pix", label: "分辨率" }, { tag: "web_source", label: "来源平台" },
+      { tag: "resource_type", label: "介质类型" }, { tag: "resource_effect", label: "处理方式" },
+      { tag: "video_encode", label: "视频编码" }, { tag: "color_depth", label: "色深" },
+      { tag: "video_effect", label: "动态范围" }, { tag: "fps", label: "帧率" },
+      { tag: "audio_encode", label: "音频规格" }
+    ]};
+    const ext = { label: "Lux 扩展字段", fields: [
+      { tag: "source", label: "片源原文" }, { tag: "release_type", label: "版本" },
+      { tag: "hdr", label: "HDR详情" }, { tag: "audio_codec", label: "音频编码" },
+      { tag: "audio_channels", label: "声道" }, { tag: "audio_language", label: "音轨语言" },
+      { tag: "subtitle", label: "字幕" }, { tag: "effect", label: "特效属性" },
+      { tag: "edition", label: "剪辑版本" }, { tag: "custom", label: "自定义属性" }
+    ]};
+    return kind === "tv" ? [basic, episode, resource, ext] : [basic, resource, ext];
+  }
+
+  function tagLabel(tag) {
+    for (const group of tagGroups("tv")) {
+      const hit = group.fields.find(f => f.tag === tag);
+      if (hit) return hit.label;
+    }
+    return tag;
+  }
+
+  function tokenize(template) {
+    const pieces = [];
+    let textStart = 0, i = 0;
+    const pushText = (from, to) => { if (to > from) pieces.push({ kind: "text", text: template.slice(from, to) }); };
+    while (i < template.length) {
+      if (template[i] === "{") {
+        let depth = 0, close = -1;
+        for (let j = i; j < template.length; j++) {
+          if (template[j] === "{") depth++;
+          else if (template[j] === "}") { depth--; if (depth === 0) { close = j; break; } }
+        }
+        if (close >= 0) {
+          const inner = template.slice(i + 1, close).trim();
+          if (inner !== "" && !inner.includes("/") && !inner.includes("\\")) {
+            pushText(textStart, i);
+            pieces.push({ kind: "tag", tag: inner });
+            i = close + 1; textStart = i; continue;
+          }
+        }
+      }
+      i++;
+    }
+    pushText(textStart, template.length);
+    return pieces;
+  }
+
+  function editableSegments(template, filename) {
+    const body = filename ? template.replace(/\{ext\}/g, "") : template;
+    const out = [];
+    for (const seg of tokenize(body)) {
+      if (seg.kind === "tag") out.push({ kind: "tag", tag: seg.tag });
+      else {
+        for (const ch of Array.from(seg.text)) {
+          if (CHAR_VALUES.has(ch)) out.push({ kind: "text", text: ch });
+        }
+      }
+    }
+    return out;
+  }
+
+  function serializeSegments(segments, filename) {
+    let out = "";
+    for (const seg of segments) out += seg.kind === "tag" ? `{${seg.tag}}` : seg.text;
+    if (!filename) return out;
+    return out.endsWith("{ext}") ? out : `${out}{ext}`;
+  }
+
+  const MOVIE_SAMPLE_TAGS = {
+    title: "流浪地球", en_title: "The Wandering Earth", original_title: "The Wandering Earth",
+    year: "2019", tmdb_id: "521777", "tmdb-{tmdb_id}": "{tmdb-521777}",
+    season: "1", "season:02": "01", season_word: "Season", season_num: "01", season_number: "1",
+    season_episode: "S01E01", episode: "1", "episode:02": "01", episode_num: "01",
+    episode_end: "", "episode_end:02": "", part: "",
+    resource_pix: "2160p", quality: "2160p", resolution: "2160p", web_source: "UHD",
+    resource_type: "BluRay", resource_effect: "REMUX", source: "BluRay", release_type: "Remux",
+    video_encode: "HEVC", video_codec: "HEVC", codec: "HEVC", color_depth: "10bit",
+    video_effect: "DV", fps: "60fps", frame_rate: "60fps",
+    audio_encode: "DTS-HD.MA.7.1", audio_codec: "DTS-HD MA", audio_channels: "7.1",
+    audio_language: "国语", subtitle: "CHS", hdr: "Dolby Vision", effect: "3D", edition: "IMAX",
+    release_group: "CHD", resource_team: "CHD", custom: "3Audios"
+  };
+  const TV_OVERRIDES = {
+    title: "怪奇物语", en_title: "Stranger Things", original_title: "Stranger Things",
+    year: "2022", tmdb_id: "66732", "tmdb-{tmdb_id}": "{tmdb-66732}",
+    web_source: "NF", resource_type: "WEB-DL", resource_effect: "", source: "WEB-DL",
+    release_type: "", audio_encode: "Atmos.5.1", audio_codec: "Atmos", audio_channels: "5.1"
+  };
+  const isTrailingDelim = ch => ch === "." || ch === "_" || ch === "-" || ch === " " || ch === "\t" || ch === "–";
+
+  function cleanupSegment(input) {
+    let s = input;
+    for (let iter = 0; iter < 32; iter++) {
+      const before = s;
+      for (const empty of ["()", "( )", "[]", "[ ]", "【】", "【 】", "（）", "（ ）", "{}", "{ }"]) s = s.split(empty).join(" ");
+      s = s.trim().split(/\s+/u).filter(Boolean).join(" ");
+      s = s.split(" .").join(".");
+      while (s.includes("..")) s = s.split("..").join(".");
+      while (s.includes("__")) s = s.split("__").join("_");
+      while (s.includes("- -")) s = s.split("- -").join("-");
+      while (s.includes("--")) s = s.split("--").join("-");
+      for (const [pat, repl] of [[".-", "."], ["-.", "."], ["._", "."], ["_.", "."], ["-_", "-"], ["_-", "-"]]) {
+        while (s.includes(pat)) s = s.split(pat).join(repl);
+      }
+      while (s.length > 0) {
+        const f = s[0];
+        if (f === "-" || f === "–" || f === "." || f === "_" || /\s/u.test(f)) s = s.slice(1); else break;
+      }
+      while (s.length > 0) {
+        const l = s[s.length - 1];
+        if (l === "-" || l === "–" || l === "." || l === "_" || /\s/u.test(l)) s = s.slice(0, -1); else break;
+      }
+      if (s === before) return s;
+    }
+    return s;
+  }
+
+  function previewValue(tag, kind) {
+    if (tag === "ext") return ".mkv";
+    if (Object.prototype.hasOwnProperty.call(MOVIE_SAMPLE_TAGS, tag)) {
+      if (kind === "tv" && Object.prototype.hasOwnProperty.call(TV_OVERRIDES, tag)) return TV_OVERRIDES[tag];
+      return MOVIE_SAMPLE_TAGS[tag];
+    }
+    return null;
+  }
+
+  function renderPreview(template, kind, filename) {
+    const bodyTemplate = filename ? template.replace(/\{ext\}/g, "") : template;
+    let out = "";
+    for (const seg of tokenize(bodyTemplate)) {
+      if (seg.kind === "text") { out += seg.text.replace(/[\\/]/g, " "); continue; }
+      const value = previewValue(seg.tag, kind);
+      if (value === null) out += `{${seg.tag}}`;
+      else if (value.trim() === "") { while (out.length > 0 && isTrailingDelim(out[out.length - 1])) out = out.slice(0, -1); }
+      else out += value.trim();
+    }
+    let cleaned = cleanupSegment(out);
+    if (cleaned === "" || cleaned === "." || cleaned === "..") cleaned = kind === "movie" ? "流浪地球" : "怪奇物语";
+    return filename ? `${cleaned}.ext` : cleaned;
+  }
+
+  let templates = Object.assign({}, DEFAULTS);
+  let savedSnapshot = JSON.stringify(DEFAULTS);
+  let activeKind = "movie";
+  const activeField = { movie: "movie_folder_template", tv: "tv_folder_template" };
+
+  function applyTheme(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return;
+    const mode = snapshot.mode || (snapshot.theme && snapshot.theme.mode);
+    const tokens = snapshot.tokens || (snapshot.theme && snapshot.theme.tokens) || {};
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(tokens)) root.style.setProperty(k, v);
+    root.classList.toggle("light", mode === "light");
+  }
+
+  function isDirty() {
+    return JSON.stringify(templates) !== savedSnapshot;
+  }
+
+  function renderStatus(text, isErr) {
+    const el = document.getElementById("status");
+    el.textContent = text;
+    el.classList.toggle("err", Boolean(isErr));
+  }
+
+  const X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+
+  function renderBuilder(kind) {
+    const container = document.getElementById("section-" + kind);
+    container.innerHTML = "";
+    const fields = kind === "movie" ? MOVIE_FIELDS : TV_FIELDS;
+    const currentField = fields.includes(activeField[kind]) ? activeField[kind] : fields[0];
+    activeField[kind] = currentField;
+    const filename = isFilenameField(currentField);
+    const templateValue = templates[currentField] || DEFAULTS[currentField];
+    const segments = editableSegments(templateValue, filename);
+    const serialized = serializeSegments(segments, filename);
+    const preview = renderPreview(serialized, kind, filename);
+
+    const labelRow = document.createElement("div");
+    labelRow.className = "label-row";
+    const label = document.createElement("span");
+    label.className = "label";
+    label.textContent = kind === "movie" ? "电影命名规则" : "剧集命名规则";
+    const code = document.createElement("code");
+    code.className = "preview-code";
+    code.textContent = preview;
+    labelRow.append(label, code);
+
+    const segControl = document.createElement("div");
+    segControl.className = "seg-control";
+    for (const f of fields) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = FIELD_LABEL[f];
+      b.className = f === currentField ? "active" : "";
+      b.addEventListener("click", () => { activeField[kind] = f; renderBuilder(kind); });
+      segControl.appendChild(b);
+    }
+
+    const chipBox = document.createElement("div");
+    chipBox.className = "chip-box";
+    const chipRow = document.createElement("div");
+    chipRow.className = "chip-row";
+
+    const commitSegments = next => {
+      templates[currentField] = serializeSegments(next, filename);
+      renderBuilder(kind);
+      renderStatus(isDirty() ? "有未保存更改" : "已保存", false);
+    };
+
+    segments.forEach((seg, index) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.innerHTML = X_SVG;
+      const span = document.createElement("span");
+      span.textContent = seg.kind === "tag" ? tagLabel(seg.tag) : (seg.text === " " ? "空格" : seg.text);
+      chip.insertBefore(span, chip.firstChild);
+      chip.addEventListener("click", () => commitSegments(segments.filter((_, i) => i !== index)));
+      chipRow.appendChild(chip);
+    });
+
+    if (segments.length === 0) {
+      const hint = document.createElement("span");
+      hint.className = "empty-hint";
+      hint.textContent = "点击下方字段或字符添加";
+      chipRow.appendChild(hint);
+    }
+    if (filename) {
+      const ext = document.createElement("span");
+      ext.className = "ext-tag";
+      ext.textContent = ".ext";
+      chipRow.appendChild(ext);
+    }
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "btn btn-ghost";
+    resetBtn.textContent = "重置为初始模板";
+    resetBtn.addEventListener("click", () => {
+      templates[currentField] = DEFAULTS[currentField];
+      renderBuilder(kind);
+      renderStatus(isDirty() ? "有未保存更改" : "已保存", false);
+    });
+    chipRow.appendChild(resetBtn);
+    chipBox.appendChild(chipRow);
+
+    const paletteWrap = document.createElement("div");
+    for (const group of tagGroups(kind)) {
+      const g = document.createElement("div");
+      g.className = "palette-group";
+      const gl = document.createElement("span");
+      gl.className = "group-label";
+      gl.textContent = group.label;
+      const row = document.createElement("div");
+      row.className = "btn-row";
+      for (const item of group.fields) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn";
+        b.textContent = item.label;
+        b.addEventListener("click", () => {
+          commitSegments([...segments, { kind: "tag", tag: item.tag }]);
+        });
+        row.appendChild(b);
+      }
+      g.append(gl, row);
+      paletteWrap.appendChild(g);
+    }
+    const cg = document.createElement("div");
+    cg.className = "palette-group";
+    const cgl = document.createElement("span");
+    cgl.className = "group-label";
+    cgl.textContent = "字符库";
+    const crow = document.createElement("div");
+    crow.className = "btn-row";
+    for (const item of CHAR_LIBRARY) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn";
+      b.textContent = item.label;
+      b.addEventListener("click", () => {
+        commitSegments([...segments, { kind: "text", text: item.value }]);
+      });
+      crow.appendChild(b);
+    }
+    cg.append(cgl, crow);
+    paletteWrap.appendChild(cg);
+
+    container.append(labelRow, segControl, chipBox, paletteWrap);
+  }
+
+  function renderAll() {
+    renderBuilder("movie");
+    renderBuilder("tv");
+    document.getElementById("section-movie").classList.toggle("active", activeKind === "movie");
+    document.getElementById("section-tv").classList.toggle("active", activeKind === "tv");
+    document.getElementById("tab-movie").classList.toggle("active", activeKind === "movie");
+    document.getElementById("tab-tv").classList.toggle("active", activeKind === "tv");
+  }
+
+  function unwrapUntil(obj, key) {
+    let cur = obj;
+    for (let i = 0; i < 6 && cur && typeof cur === "object"; i++) {
+      if (cur[key] !== undefined) return cur;
+      if (cur.data && typeof cur.data === "object") cur = cur.data; else break;
+    }
+    return cur || {};
+  }
+
+  async function refreshBackendPreview() {
+    const box = document.getElementById("backend-check");
+    try {
+      const res = await callHost("action", {
+        action: "preview_name",
+        params: { templates: templates, media_type: "all" }
+      });
+      const data = unwrapUntil(res, "results");
+      const list = Array.isArray(data.results) ? data.results : [];
+      box.innerHTML = "";
+      for (const item of list) {
+        const line = document.createElement("div");
+        line.textContent = `${item.label}实际插件输出：${item.rel_dir ? item.rel_dir + "/" : ""}${item.file_name}`;
+        box.appendChild(line);
+      }
+      if (list.length === 0) box.textContent = "插件进程已就绪";
+    } catch (e) {
+      box.textContent = "试算预览暂不可用：" + String(e && e.message ? e.message : e);
+    }
+  }
+
+  async function loadConfig() {
+    try {
+      const res = await callHost("get_config", {});
+      const cfgObj = unwrapUntil(res, "extra");
+      const extra = (cfgObj && cfgObj.extra) || {};
+      const merged = Object.assign({}, DEFAULTS, TemplateSetFromExtra(extra));
+      templates = merged;
+      savedSnapshot = JSON.stringify(templates);
+      document.getElementById("save-btn").disabled = false;
+      renderStatus("已加载实例配置", false);
+      renderAll();
+      refreshBackendPreview();
+    } catch (e) {
+      templates = Object.assign({}, DEFAULTS);
+      savedSnapshot = JSON.stringify(templates);
+      document.getElementById("save-btn").disabled = false;
+      renderStatus("使用默认模板（配置尚未保存）", false);
+      renderAll();
+      refreshBackendPreview();
+    }
+  }
+
+  function TemplateSetFromExtra(extra) {
+    const out = {};
+    for (const k of Object.keys(DEFAULTS)) {
+      if (typeof extra[k] === "string" && extra[k].trim() !== "") out[k] = extra[k].trim();
+    }
+    return out;
+  }
+
+  async function save() {
+    const btn = document.getElementById("save-btn");
+    btn.disabled = true;
+    renderStatus("保存中…", false);
+    try {
+      await callHost("save_config", { extra: Object.assign({}, templates) });
+      savedSnapshot = JSON.stringify(templates);
+      renderStatus("已保存并同步到插件", false);
+      refreshBackendPreview();
+    } catch (e) {
+      renderStatus("保存失败：" + String(e && e.message ? e.message : e), true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  document.getElementById("tab-movie").addEventListener("click", () => { activeKind = "movie"; renderAll(); });
+  document.getElementById("tab-tv").addEventListener("click", () => { activeKind = "tv"; renderAll(); });
+  document.getElementById("save-btn").addEventListener("click", save);
+
+  window.addEventListener("message", event => {
+    const msg = event.data;
+    if (!msg || msg.channel !== CHANNEL) return;
+    if (msg.type === "init") {
+      applyTheme(msg.payload);
+      renderAll();
+      loadConfig();
+    } else if (msg.type === "theme") {
+      applyTheme(msg.payload);
+    } else if (msg.type === "response" && msg.id && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      const payload = msg.payload || {};
+      if (payload.ok === false) {
+        entry.reject(new Error(payload.error || "宿主请求失败"));
+      } else {
+        entry.resolve(payload.data);
+      }
+    }
+  });
+
+  renderAll();
+  setTimeout(() => {
+    if (document.getElementById("status").textContent === "加载中…") loadConfig();
+  }, 1500);
+})();
+</script>
+</body>
+</html>
